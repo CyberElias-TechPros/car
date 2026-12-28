@@ -5,7 +5,7 @@ import './styles.css';
 const api = async (path, opts = {}) => {
   const r = await fetch('/api/v1/' + path, { credentials: 'include', headers: { 'Content-Type': 'application/json' }, ...opts });
   const data = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(data.error + (data.blockers ? ' — ' + data.blockers.join('; ') : ''));
+  if (!r.ok) throw new Error((data.error || ('Request failed (' + r.status + ')')) + (data.blockers ? ' — ' + data.blockers.join('; ') : ''));
   return data;
 };
 const post = (p, b) => api(p, { method: 'POST', body: JSON.stringify(b || {}) });
@@ -551,6 +551,7 @@ function ComparePage({ notify }) {
 function Auth({ mode, user, setUser, notify }) {
   const [form, setForm] = useState({ email: '', password: '', phone: '', display_name: '', role: 'buyer' });
   const [otp, setOtp] = useState(''); const [mfaToken, setMfaToken] = useState(''); const [mfaCode, setMfaCode] = useState('');
+  const [resetOpen, setResetOpen] = useState(false); const [resetCode, setResetCode] = useState(''); const [newPw, setNewPw] = useState(''); const [resetSent, setResetSent] = useState('');
   const submit = async (e) => { e.preventDefault();
     try {
       if (mode === 'register') { const d = await post('auth/register', form); setUser(d.user); notify('Account created. Verify email (Level 1) from your dashboard.'); go(d.user.role === 'buyer' ? '/buyer' : d.user.role === 'inspector' ? '/inspector' : '/vendor'); }
@@ -569,6 +570,15 @@ function Auth({ mode, user, setUser, notify }) {
       <label>Email<input required type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} /></label>
       <label>Password<input required type="password" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} placeholder={mode === 'register' ? '10+ chars, upper+lower+digit' : ''} /></label>
       <button className="btn block">{mode === 'register' ? 'Create account' : 'Sign in'}</button></form>
+    {mode === 'login' && <p className="muted small"><button type="button" className="linklike" onClick={() => setResetOpen(!resetOpen)}>Forgot your password?</button></p>}
+    {mode === 'login' && resetOpen && (<div className="mx3-box">
+      <label>Email<input type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} placeholder="you@example.com" /></label>
+      <div className="row wrap"><button type="button" className="btn small secondary" onClick={async () => { try { const d = await post('auth/password/forgot', { email: form.email }); setResetSent(d.dev_code ? ('Dev mode code: ' + d.dev_code) : 'Code sent — check your email (and spam). It expires in 10 minutes.'); } catch (e) { notify(e.message, 'err'); } }}>Send reset code</button></div>
+      {resetSent && <p className="muted small">{resetSent}</p>}
+      <label>Reset code<input value={resetCode} onChange={(e) => setResetCode(e.target.value)} inputMode="numeric" placeholder="6-digit code" /></label>
+      <label>New password<input type="password" value={newPw} onChange={(e) => setNewPw(e.target.value)} placeholder="10+ chars, upper+lower+digit" /></label>
+      <button type="button" className="btn small accent" onClick={async () => { try { const d = await post('auth/password/reset', { email: form.email, code: resetCode, new_password: newPw }); notify(d.message || 'Password updated ✓'); setResetOpen(false); } catch (e) { notify(e.message, 'err'); } }}>Reset password</button>
+    </div>)}
     <div className="mx2-social"><span>Continue with</span><a className="btn secondary" href={WA_LINK} target="_blank" rel="noreferrer">💬 WhatsApp</a><a className="btn secondary" href={PHONE_LINK}>📞 Call Showroom</a></div>
     <p className="muted">{mode === 'register' ? <>Already have an account? <a href="#/login">Sign in</a></> : <>New here? <a href="#/register">Create account</a> · Demo (seed only): admin@demo.local / Demo1234!</>}</p>
     <p className="muted small">Staff accounts use authenticator-app MFA. Buyer browsing is open; viewing/offer actions need Level-1 email verification.</p></div></main>);
@@ -623,7 +633,7 @@ function MakeOffer({ dealId, notify, refresh }) {
 
 // ---------------- Vendor ----------------
 function Vendor({ user, notify }) {
-  const [profile, setProfile] = useState(null); const [vehicles, setVehicles] = useState([]); const [mediaIds, setMediaIds] = useState([]); const [docIds, setDocIds] = useState([]); const [busy, setBusy] = useState(''); const [team, setTeam] = useState([]); const [invite, setInvite] = useState({ email: '', display_name: '', role_in_org: 'sales' });
+  const [profile, setProfile] = useState(null); const [vehicles, setVehicles] = useState([]); const [mediaIds, setMediaIds] = useState([]); const [docIds, setDocIds] = useState([]); const [busy, setBusy] = useState(''); const [team, setTeam] = useState([]); const [invite, setInvite] = useState({ email: '', display_name: '', role_in_org: 'sales' }); const [editingId, setEditingId] = useState('');
   const [pf, setPf] = useState({ legal_name: '', phone: '', state: 'Rivers', city: 'Port Harcourt', lga: '', bank_name: '', account_number: '', accept_agreement: false, kind: 'individual' });
   const [vf, setVf] = useState({ make: '', model: '', year: '', trim: '', vin: '', engine_no: '', engine_size: '', body_type: 'Sedan', seating: '', drivetrain: '', fuel: 'Petrol', transmission: 'Automatic', mileage: '', mileage_source: 'Dashboard photo', usage_category: 'Nigeria-used', origin: '', known_owners: '', service_history: '', accident_history: '', repainting: '', repairs: '', known_faults: '', spare_key: false, state: 'Rivers', city: 'Port Harcourt', lga: '', inspection_location: '', asking_price_naira: '', negotiable: true, min_payout_naira: '', description_public: '' });
   const load = () => api('vendor/profile').then((d) => { setProfile(d.profile); setVehicles(d.vehicles || []); if (d.profile) setPf((x) => ({ ...x, legal_name: d.profile.legal_name, phone: d.profile.phone, state: d.profile.state, city: d.profile.city, lga: d.profile.lga })); }).catch((e) => notify(e.message, 'err'));
@@ -664,12 +674,13 @@ function Vendor({ user, notify }) {
       <div className="row wrap"><label>Public photos (select many)<input type="file" accept="image/*" multiple onChange={(e) => up(e, 'photo', 'public')} /></label>
         <label>Authority documents (private)<input type="file" accept="image/*" multiple onChange={(e) => up(e, 'document', 'private')} /></label><span>{busy}</span><span className="muted">{mediaIds.length} photo(s) + {docIds.length} doc(s) attached to next draft</span></div>
       <p className="muted small">Authority/ownership document uploads attach to this draft on save and satisfy the document step of the publication gate for staff review.</p>
-      <button className="btn" onClick={async () => { try { const d = await post('vendor/vehicles', { ...vf, media_ids: [...mediaIds, ...docIds] }); notify(`Draft created ✓ ${d.vin_check_advisory === false ? '(VIN check-digit advisory failed — staff will verify physically)' : ''}`); setMediaIds([]); setDocIds([]); load(); } catch (e) { notify(e.message, 'err'); } }}>Save draft</button>
+      <button className="btn" onClick={async () => { try { if (editingId) { await post(`vendor/vehicles/${editingId}/update`, vf); notify('Vehicle updated ✓'); setEditingId(''); } else { const d = await post('vendor/vehicles', { ...vf, media_ids: [...mediaIds, ...docIds] }); notify(`Draft created ✓ ${d.vin_check_advisory === false ? '(VIN check-digit advisory failed — staff will verify physically)' : ''}`); setMediaIds([]); setDocIds([]); } load(); } catch (e) { notify(e.message, 'err'); } }}>{editingId ? 'Save changes' : 'Save draft'}</button>{editingId && <button className="btn secondary" onClick={() => setEditingId('')}>Cancel edit</button>}
       <button className="btn secondary" onClick={async () => { notify('Save the draft first, then use Submit on the vehicle row below.'); }}>How to submit ↓</button></div>
 
     <h2>My vehicles</h2>
     {vehicles.map((v) => <div className="card" key={v.id}><div className="row between"><span><strong>{v.year} {v.make} {v.model}</strong> <Badge>{v.status.replaceAll('_', ' ')}</Badge><br /><span className="muted">{naira(v.asking_price_kobo)} · {v.city} · min payout (private): {v.min_payout_kobo ? naira(v.min_payout_kobo) : '—'}</span></span>
       <span className="row">
+        {['draft', 'submitted'].includes(v.status) && <button className="btn small secondary" onClick={() => { setEditingId(v.id); setVf({ make: v.make || '', model: v.model || '', year: String(v.year || ''), trim: v.trim || '', vin: v.vin || '', engine_no: v.engine_no || '', engine_size: v.engine_size || '', body_type: v.body_type || 'Sedan', seating: String(v.seating || ''), drivetrain: v.drivetrain || '', fuel: v.fuel || 'Petrol', transmission: v.transmission || 'Automatic', mileage: String(v.mileage || ''), mileage_source: v.mileage_source || 'Dashboard photo', usage_category: v.usage_category || 'Nigeria-used', origin: v.origin || '', known_owners: v.known_owners || '', service_history: v.service_history || '', accident_history: v.accident_history || '', repainting: v.repainting || '', repairs: v.repairs || '', known_faults: v.known_faults || '', spare_key: !!v.spare_key, state: v.state || 'Rivers', city: v.city || 'Port Harcourt', lga: v.lga || '', inspection_location: v.inspection_location || '', asking_price_naira: String(Math.round((v.asking_price_kobo || 0) / 100)), negotiable: v.negotiable === false ? false : true, min_payout_naira: v.min_payout_kobo ? String(Math.round(v.min_payout_kobo / 100)) : '', description_public: v.description_public || '' }); scrollTo({ top: 0, behavior: 'smooth' }); notify('Editing — update the fields above, then Save changes.'); }}>✏️ Edit</button>}
         {v.status !== 'published' && v.status !== 'sold' && <button className="btn small accent" onClick={async () => { try { await post(`vendor/vehicles/${v.id}/publish`); notify('🎉 Your car is now LIVE on the website!'); } catch (e) { await post(`vendor/vehicles/${v.id}/submit`).catch(()=>{}); notify('Submitted — our team will inspect & publish it.'); } load(); }}>Publish Now</button>}
         {v.status === 'draft' && <button className="btn small secondary" onClick={async () => { await post(`vendor/vehicles/${v.id}/submit`); notify('Submitted for inspection scheduling'); load(); }}>Submit for Inspection</button>}
         <button className="btn small secondary" onClick={async () => { await post(`vendor/vehicles/${v.id}/availability`, { result: 'available', source: 'vendor_portal' }); notify('✓ Availability reconfirmed ' + new Date().toLocaleString()); load(); }}>Confirm still available</button>
@@ -752,7 +763,7 @@ function Admin({ user, notify }) {
       {data.users.length===0 && <div className="card">User management is available to super admins.</div>}</>}
     {tab === 'zones' && <><h2>Service Zones</h2>{(data.zones||[]).map((z) => <div className="card row between" key={z.id}><span><strong>{z.city}, {z.state}</strong> {z.lga && `· ${z.lga}`}<br /><span className="muted">{z.capacity_note}</span></span><Badge tone={z.tier==='active'?'ok':z.tier==='partner'?'info':'warn'}>{z.tier}</Badge></div>)}
       <ZoneForm act={act} /></>}
-    {tab === 'audit' && <><h2>Audit log (append-only)</h2><div className="card"><table className="table"><thead><tr><th>When</th><th>Actor</th><th>Action</th><th>Entity</th></tr></thead><tbody>
+    {tab === 'audit' && <><h2>Audit log (append-only)</h2><div className="card table-scroll"><table className="table"><thead><tr><th>When</th><th>Actor</th><th>Action</th><th>Entity</th></tr></thead><tbody>
       {data.audit.map((a) => <tr key={a.id}><td>{fmtDate(a.created_at)}</td><td>{a.actor_id || 'system'}</td><td>{a.action}</td><td>{a.entity_type} {a.entity_id}</td></tr>)}</tbody></table>
       {data.audit.length === 0 && <p className="muted">No events visible to your role (super_admin/auditor only), or none yet.</p>}</div></>}
   </main>);

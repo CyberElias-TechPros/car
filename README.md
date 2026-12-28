@@ -4,15 +4,15 @@ Inspection-first managed vehicle marketplace & digital dealership (Nigeria). Pub
 
 > The owner's original Business Plan / PRD / Blueprint / Financial Model dump is preserved verbatim at [`docs/original/README-as-provided.md`](docs/original/README-as-provided.md). Start with [`docs/MASTER_CONTEXT.md`](docs/MASTER_CONTEXT.md).
 
-## Run it ($0, ~1 minute)
+## Run it ($0, ~1 minute) — Next.js (primary runtime)
 ```bash
-npm --prefix web install
-npm run build:web
+npm install
+npm run build
 SEED_DEMO=1 npm run seed     # demo accounts/vehicles — NEVER in production
-npm start                    # http://localhost:8787
-npm test                     # 12 tests (domain gates + API + full publish pipeline)
+npm start                    # Next.js on http://localhost:8787
+npm test                     # API + domain tests + Worker harness
 ```
-Dev mode: `npm run dev:api` (8787) + `npm run dev:web` (5173, proxies `/api`).
+Dev mode: `npm run dev` (Next on 8787). The legacy Node/Vite stack stays in `server/` + `web/` as the test/reference copy (`npm run legacy:api`, `npm run legacy:web`). Single source of truth for status + remaining work: [`docs/TODO.md`](docs/TODO.md).
 Demo logins (seed only): `admin@demo.local`, `ops@`, `listing@`, `finance@`, `inspector@`, `vendor@`, `buyer@demo.local` — password `Demo1234!`
 
 ## $0 guarantee — and its honest limits

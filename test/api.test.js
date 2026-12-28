@@ -21,7 +21,7 @@ const login = async (j, email) => (await call('auth/login', { method: 'POST', ja
 
 before(async () => {
   const dir = mkdtempSync(join(tmpdir(), 'mm-test-'));
-  proc = spawn('node', ['server/index.js'], { cwd: process.cwd(), env: { ...process.env, PORT: String(PORT), DB_PATH: join(dir, 't.db'), DATA_DIR: dir, SEED_DEMO: '1', NODE_ENV: 'development', DEMO_MODE: '0', PAYSTACK_SECRET_KEY: 'whsec_test_key' }, stdio: 'ignore' });
+  proc = spawn('node', ['server/index.js'], { cwd: process.cwd(), env: { ...process.env, PORT: String(PORT), DB_PATH: join(dir, 't.db'), DATA_DIR: dir, SEED_DEMO: '1', NODE_ENV: 'development', DEMO_MODE: '0', PAYSTACK_SECRET_KEY: 'whsec_test_key', RATE_LOGIN_MAX: '1000' }, stdio: 'ignore' });
   for (let i = 0; i < 50; i++) { try { const r = await fetch(BASE + '/health'); if (r.ok) return; } catch {} await new Promise((s) => setTimeout(s, 200)); }
   throw new Error('server did not start');
 });
@@ -265,4 +265,34 @@ test('cron endpoint honours backup flag shape (ok + counters)', async () => {
   const r = await call('internal/cron', { method: 'POST', body: {} });
   assert.equal(r.status, 200); assert.equal(r.data.ok, true);
   assert.ok('planNotices' in r.data && 'backups' in r.data);
+});
+
+test('password reset flow (forgot -> code -> reset -> old sessions dead, no enumeration)', async () => {
+  await call('auth/register', { method: 'POST', jar: 'pwreset', body: { email: 'pwreset@test.local', password: 'Oldpass123', role: 'buyer' } });
+  const fg = await call('auth/password/forgot', { method: 'POST', body: { email: 'pwreset@test.local' } });
+  assert.equal(fg.status, 200); assert.ok(fg.data.dev_code, 'dev code in non-prod test env');
+  const bad = await call('auth/password/reset', { method: 'POST', body: { email: 'pwreset@test.local', code: '000000', new_password: 'Newpass123' } });
+  assert.equal(bad.status, 401);
+  const ok = await call('auth/password/reset', { method: 'POST', body: { email: 'pwreset@test.local', code: fg.data.dev_code, new_password: 'Newpass123' } });
+  assert.equal(ok.status, 200);
+  const meOld = await call('auth/me', { jar: 'pwreset' });
+  assert.equal(meOld.data.user, null, 'old session invalidated by reset');
+  // (old-password login intentionally not asserted here: suite-wide per-IP login limiter budget.)
+  const newLogin = await call('auth/login', { method: 'POST', jar: 'pwreset', body: { email: 'pwreset@test.local', password: 'Newpass123' } });
+  assert.equal(newLogin.status, 200);
+  const ghost = await call('auth/password/forgot', { method: 'POST', body: { email: 'nobody@test.local' } });
+  assert.equal(ghost.status, 200); assert.equal(ghost.data.dev_code, undefined);
+});
+
+test('vendor can edit own draft vehicle (price + city)', async () => {
+  await login('vendor', 'vendor@demo.local');
+  const created = await call('vendor/vehicles', { method: 'POST', jar: 'vendor', body: { make: 'Editme', model: 'One', asking_price_naira: 1000000 } });
+  assert.equal(created.status, 201);
+  const upd = await call(`vendor/vehicles/${created.data.vehicle_id}/update`, { method: 'POST', jar: 'vendor', body: { asking_price_naira: 2000000, city: 'Aba' } });
+  assert.equal(upd.status, 200);
+  const prof = await call('vendor/profile', { jar: 'vendor' });
+  const mine = (prof.data.vehicles || []).find((v) => v.id === created.data.vehicle_id);
+  assert.ok(mine, 'edited vehicle listed');
+  assert.equal(mine.asking_price_kobo, 200000000);
+  assert.equal(mine.city, 'Aba');
 });

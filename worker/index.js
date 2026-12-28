@@ -331,7 +331,7 @@ async function handleRequest(req, res) {
       return json(res, 201, { user: pub(await q(`SELECT * FROM users WHERE id=?`, id)) });
     }
     if (route === 'auth/login' && req.method === 'POST') {
-      if (rateLimited('login:' + ip, 15, 600000)) return err(res, 429, 'Too many sign-in attempts — please wait a few minutes');
+      if (rateLimited('login:' + ip, +(process.env.RATE_LOGIN_MAX || 15), 600000)) return err(res, 429, 'Too many sign-in attempts — please wait a few minutes');
       const u = await q(`SELECT * FROM users WHERE email=?`, String(B.email || '').toLowerCase().trim());
       if (!u || u.status !== 'active' || !verifyPassword(B.password || '', u.salt, u.password_hash)) return err(res, 401, 'Invalid email or password');
       if (u.totp_enabled && D.STAFF_ROLES.includes(u.role)) {
@@ -375,6 +375,34 @@ async function handleRequest(req, res) {
       await run(`UPDATE users SET email_verified=1, verification_level=MAX(verification_level,1), updated_at=? WHERE id=?`, nowISO(), u.id);
       await audit(u.id, 'auth.otp_verified_level1', 'user', u.id, {}, ip);
       return json(res, 200, { user: pub(await q(`SELECT * FROM users WHERE id=?`, u.id)) });
+    }
+    if (route === 'auth/password/forgot' && req.method === 'POST') {
+      if (rateLimited('pwreset:' + ip, 5, 600000)) return err(res, 429, 'Too many reset requests — please wait a few minutes');
+      const email = String(B.email || '').toLowerCase().trim(); if (!email) return err(res, 422, 'Email required');
+      const u = await q(`SELECT id FROM users WHERE email=?`, email);
+      // Identical response whether or not the account exists (no enumeration); code only sent if it does.
+      let dev_code;
+      if (u) { const code = String(Math.floor(100000 + Math.random() * 900000));
+        await run(`INSERT INTO otps(id,email,code_hash,purpose,expires_at,created_at) VALUES(?,?,?,?,?,?)`, uid('otp_'), email, sha256(code), 'password_reset', new Date(Date.now() + 600000).toISOString(), nowISO());
+        await sendEmail({ to: email, subject: 'Your password reset code', text: `Your password reset code is ${code}. It expires in 10 minutes. If you did not request this, ignore this email.` });
+        dev_code = IS_PROD ? undefined : code; }
+      return json(res, 200, { sent: true, dev_code });
+    }
+    if (route === 'auth/password/reset' && req.method === 'POST') {
+      if (rateLimited('pwreset:' + ip, 10, 600000)) return err(res, 429, 'Too many attempts — please wait a few minutes');
+      const email = String(B.email || '').toLowerCase().trim();
+      const u = await q(`SELECT * FROM users WHERE email=?`, email); if (!u) return err(res, 422, 'Invalid or expired code');
+      const o = await q(`SELECT * FROM otps WHERE email=? AND purpose='password_reset' AND used_at IS NULL ORDER BY created_at DESC LIMIT 1`, email);
+      if (!o || new Date(o.expires_at) < new Date()) return err(res, 422, 'Code expired — request a new one');
+      if (o.attempts >= 5) return err(res, 429, 'Too many attempts — request a new code');
+      if (sha256(B.code || '') !== o.code_hash) { await run(`UPDATE otps SET attempts=attempts+1 WHERE id=?`, o.id); return err(res, 401, 'Wrong code'); }
+      const pw = String(B.new_password || ''); if (pw.length < 10 || !/[A-Z]/.test(pw) || !/[a-z]/.test(pw) || !/[0-9]/.test(pw)) return err(res, 422, 'Password needs 10+ chars with upper, lower and a digit');
+      await run(`UPDATE otps SET used_at=? WHERE id=?`, nowISO(), o.id);
+      const { salt, hash } = hashPassword(pw);
+      await run(`UPDATE users SET password_hash=?, salt=?, updated_at=? WHERE id=?`, hash, salt, nowISO(), u.id);
+      await run(`DELETE FROM sessions WHERE user_id=?`, u.id);
+      await audit(u.id, 'auth.password_reset', 'user', u.id, {}, ip);
+      return json(res, 200, { ok: true, message: 'Password updated — sign in with your new password.' });
     }
     if (route === 'auth/otp/phone/request' && req.method === 'POST') {
       const u = await needUser(req, res); if (!u) return;
@@ -434,7 +462,7 @@ async function handleRequest(req, res) {
       const ownVehicle = m.vehicle_id && await q(`SELECT v.id FROM vehicles v JOIN vendor_profiles vp ON vp.org_id=v.vendor_org_id WHERE v.id=? AND vp.user_id=?`, m.vehicle_id, u.id);
       if (!staff && !ownVehicle) { await audit(u.id, 'media.private_access_denied', 'media', m.id, {}, ip); return err(res, 403, 'Private media is staff/owner only'); }
       await audit(u.id, 'media.private_access', 'media', m.id, {}, ip);
-      res.writeHead(200, { 'Content-Type': m.mime || 'image/jpeg', 'Cache-Control': 'no-store' });
+      res.writeHead(200, { 'Content-Type': m.mime || 'image/jpeg', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
       return res.end(await getFile(m.file_path));
     }
 
@@ -644,6 +672,21 @@ async function handleRequest(req, res) {
       if (B.video_url) await run(`INSERT INTO vehicle_media(id,vehicle_id,kind,visibility,label,external_url,created_at) VALUES(?,?,?,?,?,?,?)`, uid('med_'), id, 'video', 'public', 'Walkaround video', String(B.video_url).slice(0, 500), nowISO());
       await audit(u.id, 'vehicle.created_draft', 'vehicle', id, {}, ip);
       return json(res, 201, { vehicle_id: id, vin_check_advisory: B.vin ? D.vinCheckDigitOk(B.vin) : null });
+    }
+    if (seg[0] === 'vendor' && seg[1] === 'vehicles' && seg[2] && seg[3] === 'update' && req.method === 'POST') {
+      const u = await needUser(req, res); if (!u) return;
+      const vp = await vpFor(u.id); if (!vp) return err(res, 403, 'Create a vendor profile first');
+      const v = await q(`SELECT * FROM vehicles WHERE id=?`, seg[2]); if (!v) return err(res, 404, 'Vehicle not found');
+      if (v.vendor_org_id !== vp.org_id) return err(res, 403, 'You can only edit your own vehicles');
+      if (!['draft', 'submitted'].includes(v.status)) return err(res, 422, 'Only draft or submitted vehicles can be edited — published listings go through staff review');
+      const val = (k, cur, num) => (B[k] === undefined ? cur : (num ? (+B[k] || null) : B[k]));
+      const price = B.asking_price_naira ? Math.round(+B.asking_price_naira * 100) : v.asking_price_kobo;
+      await run(`UPDATE vehicles SET make=?,model=?,year=?,trim=?,vin=?,engine_no=?,engine_size=?,body_type=?,seating=?,drivetrain=?,fuel=?,transmission=?,mileage=?,mileage_source=?,usage_category=?,origin=?,known_owners=?,service_history=?,accident_history=?,repainting=?,repairs=?,known_faults=?,spare_key=?,state=?,city=?,lga=?,inspection_location=?,asking_price_kobo=?,negotiable=?,min_payout_kobo=?,description_public=?,updated_at=? WHERE id=?`,
+        val('make', v.make), val('model', v.model), val('year', v.year, 1), val('trim', v.trim), val('vin', v.vin), val('engine_no', v.engine_no), val('engine_size', v.engine_size), val('body_type', v.body_type), val('seating', v.seating, 1), val('drivetrain', v.drivetrain), val('fuel', v.fuel), val('transmission', v.transmission), val('mileage', v.mileage, 1), val('mileage_source', v.mileage_source), val('usage_category', v.usage_category), val('origin', v.origin), val('known_owners', v.known_owners), val('service_history', v.service_history), val('accident_history', v.accident_history), val('repainting', v.repainting), val('repairs', v.repairs), val('known_faults', v.known_faults),
+        B.spare_key === undefined ? v.spare_key : (B.spare_key ? 1 : 0), val('state', v.state), val('city', v.city), val('lga', v.lga), val('inspection_location', v.inspection_location), price,
+        B.negotiable === undefined ? v.negotiable : (B.negotiable === false ? 0 : 1), B.min_payout_naira === undefined ? v.min_payout_kobo : (B.min_payout_naira ? Math.round(+B.min_payout_naira * 100) : null), val('description_public', v.description_public), nowISO(), v.id);
+      await audit(u.id, 'vehicle.updated_draft', 'vehicle', v.id, {}, ip);
+      return json(res, 200, { ok: true, vehicle_id: v.id });
     }
     if (seg[0] === 'vendor' && seg[1] === 'vehicles' && seg[2] && seg[3] === 'submit' && req.method === 'POST') {
       const u = await needUser(req, res); if (!u) return;
