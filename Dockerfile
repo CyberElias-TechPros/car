@@ -4,7 +4,10 @@ WORKDIR /src/web
 COPY web/package.json web/package-lock.json ./
 RUN npm ci --no-audit --no-fund
 COPY web/ ./
-RUN npm run build
+COPY scripts/prerender.mjs /src/scripts/prerender.mjs
+COPY server/ /src/server/
+COPY migrations/ /src/migrations/
+RUN npm run build && node /src/scripts/prerender.mjs
 
 FROM node:22-alpine
 WORKDIR /app

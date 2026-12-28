@@ -180,11 +180,11 @@ const server = http.createServer(async (req, res) => {
       const dist = join(ROOT, 'web', 'dist');
       if (existsSync(dist)) {
         let rel = path === '/' ? 'index.html' : normalize(path.replace(/^\/+/, ''));
-        if (!existsSync(join(dist, rel)) || statSync(join(dist, rel)).isDirectory()) rel = 'index.html';
+        { const cands = [rel, rel + '.html', rel + '/index.html']; rel = 'index.html'; for (const c of cands) { const fp = join(dist, c); if (existsSync(fp) && statSync(fp).isFile()) { rel = c; break; } } }
         const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.webp': 'image/webp', '.woff2': 'font/woff2', '.txt': 'text/plain', '.webmanifest': 'application/manifest+json' };
         const ext = extname(rel).toLowerCase(); const file = join(dist, rel);
         let cacheControl = 'public, max-age=86400';
-        if (rel === 'index.html' || rel === 'sw.js') cacheControl = 'no-cache';
+        if (rel === 'index.html' || rel.endsWith('/index.html') || rel === 'sw.js') cacheControl = 'no-cache';
         else if (rel.startsWith('assets/')) cacheControl = 'public, max-age=31536000, immutable';
         const headers = { 'Content-Type': types[ext] || 'application/octet-stream', 'Cache-Control': cacheControl, 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'strict-origin-when-cross-origin' };
         if (ext === '.html') headers['Content-Security-Policy'] = "default-src 'self'; img-src 'self' data: blob: https:; style-src 'self' 'unsafe-inline'; script-src 'self'; font-src 'self'; connect-src 'self'; frame-ancestors 'self'; base-uri 'self'; form-action 'self'";

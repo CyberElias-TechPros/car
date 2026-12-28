@@ -7,14 +7,15 @@
   "scripts": {
     "dev:api": "node server/index.js",
     "dev:web": "npm --prefix web run dev",
-    "build:web": "npm --prefix web run build",
+    "build:web": "npm --prefix web run build && node scripts/prerender.mjs",
     "start": "node server/index.js",
     "seed": "node server/seed.js",
     "backup": "node scripts/backup.js",
     "test": "node --test test/domain.test.js test/api.test.js && node worker/harness.mjs",
     "check": "node --check server/index.js && node --check server/domain.js && node --check server/db.js && node --check worker/index.js",
     "test:worker": "node worker/harness.mjs",
-    "gen:worker": "python3 scripts/gen-worker.py"
+    "gen:worker": "python3 scripts/gen-worker.py",
+    "prerender": "node scripts/prerender.mjs"
   },
   "engines": {
     "node": ">=22"

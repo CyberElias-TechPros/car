@@ -36,7 +36,12 @@ class FakeR2 {
     return { arrayBuffer: async () => buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength) };
   }
 }
-const env = { DB: new FakeD1(db), FILES: new FakeR2(), BACKUPS: new FakeR2() };
+class FakeASSETS {
+  constructor(map) { this.map = map; }
+  async fetch(req) { const b = this.map[new URL(req.url).pathname]; return b ? new Response(b) : new Response('nf', { status: 404 }); }
+}
+const env = { DB: new FakeD1(db), FILES: new FakeR2(), BACKUPS: new FakeR2(),
+  ASSETS: new FakeASSETS({ '/index.html': 'SPA_HOME', '/cars/index.html': 'CARS_PAGE', '/vehicle/v1/index.html': 'VEHICLE_PAGE' }) };
 
 // 3) Import the generated Worker and exercise real routes.
 const worker = (await import('./index.js')).default;
@@ -84,8 +89,10 @@ r = await call('/api/v1/internal/cron', { method: 'POST', body: { backup: true }
 check('cron ok + backup=1', r.status === 200 && r.data.ok === true && r.data.backups === 1, JSON.stringify(r.data));
 check('R2 backup dump written', [...env.BACKUPS.m.keys()].some((k) => k.startsWith('backups/')), [...env.BACKUPS.m.keys()].join(','));
 
-r = await call('/');
-check('non-API path without ASSETS -> 404', r.status === 404, String(r.status));
+{ const rr = await worker.fetch(new Request('https://worker.test/vehicle/v1'), env, {}); check('ASSETS /vehicle/v1 -> VEHICLE_PAGE', rr.status === 200 && (await rr.text()) === 'VEHICLE_PAGE'); }
+{ const rr = await worker.fetch(new Request('https://worker.test/cars'), env, {}); check('ASSETS /cars -> CARS_PAGE', rr.status === 200 && (await rr.text()) === 'CARS_PAGE'); }
+{ const rr = await worker.fetch(new Request('https://worker.test/some/spa/route'), env, {}); check('unknown path -> SPA fallback', rr.status === 200 && (await rr.text()) === 'SPA_HOME'); }
+{ const rr = await worker.fetch(new Request('https://worker.test/'), { DB: env.DB, FILES: env.FILES, BACKUPS: env.BACKUPS }, {}); check('non-API without ASSETS -> 404', rr.status === 404, String(rr.status)); }
 
 console.log(`\nworker harness: ${pass} pass, ${fail} fail`);
 process.exit(fail ? 1 : 0);

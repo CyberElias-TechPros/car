@@ -43,3 +43,6 @@ Code: redeploy previous commit. Data/schema: forward-fix (never destructive-rest
 5. Secrets: `wrangler secret put PAYSTACK_SECRET_KEY` etc. (full list in .env.example); set DEMO_MODE=0 via wrangler.toml [vars] for strict production.
 6. `wrangler deploy`. Cron trigger (every 6h) calls scheduled() → internal/cron with backup dump to R2.
 7. Set the account Workers **spending limit to $0 fail-closed** before go-live (hard gate, T-08).
+
+## SEO (prerendered pages)
+Hash-only URLs are invisible to most crawlers, so `npm run build:web` ends with `scripts/prerender.mjs`, which generates crawlable HTML into `web/dist`: home, `/cars`, `/dealers`, and one `/vehicle/<id>` page per published car (unique title/meta/OG/canonical + Vehicle JSON-LD + readable body with price, facts, inspection outcome). It also writes `sitemap.xml` (25 URLs at seed scale) and `robots.txt`. The React app boots on those clean URLs and the router understands paths without `#`. Set `SITE_URL=https://your-domain` before building so canonical/OG/sitemap URLs use your real domain. The Node static handler and the Worker ASSETS fallback both resolve clean paths to the prerendered files.

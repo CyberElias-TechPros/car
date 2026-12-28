@@ -11,7 +11,8 @@ const api = async (path, opts = {}) => {
 const post = (p, b) => api(p, { method: 'POST', body: JSON.stringify(b || {}) });
 const naira = (k) => '₦' + Math.round((k || 0) / 100).toLocaleString('en-NG');
 const fmtDate = (s) => s ? new Date(s).toLocaleString('en-NG', { dateStyle: 'medium', timeStyle: 'short' }) : '—';
-const useHash = () => { const [h, setH] = useState(location.hash.slice(1) || '/'); useEffect(() => { const f = () => setH(location.hash.slice(1) || '/'); addEventListener('hashchange', f); return () => removeEventListener('hashchange', f); }, []); return h; };
+const routeFromLocation = () => { const h = location.hash.slice(1); if (h) return h; const p = location.pathname.replace(/\/index\.html$/, '').replace(/\/$/, '') || '/'; return p.startsWith('/') ? p : '/'; };
+const useHash = () => { const [h, setH] = useState(routeFromLocation); useEffect(() => { const f = () => setH(routeFromLocation()); addEventListener('hashchange', f); addEventListener('popstate', f); return () => { removeEventListener('hashchange', f); removeEventListener('popstate', f); }; }, []); return h; };
 const go = (p) => { location.hash = p; };
 
 function compressImage(file) {

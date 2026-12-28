@@ -1213,7 +1213,13 @@ export default {
     if (!path.startsWith('/api/v1/') && !path.startsWith('/files/public/')) {
       if (env.ASSETS) {
         let r = await env.ASSETS.fetch(request);
-        if (r.status === 404 && request.method === 'GET') { const u = new URL(request.url); u.pathname = '/index.html'; r = await env.ASSETS.fetch(new Request(u.toString(), request)); }
+        if (r.status === 404 && request.method === 'GET') {
+          for (const cand of [path + '.html', path.replace(/\/$/, '') + '/index.html', '/index.html']) {
+            const u = new URL(request.url); u.pathname = cand;
+            r = await env.ASSETS.fetch(new Request(u.toString(), request));
+            if (r.status !== 404) break;
+          }
+        }
         return r;
       }
       return new Response('Not found', { status: 404 });
