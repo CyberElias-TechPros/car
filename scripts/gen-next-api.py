@@ -24,7 +24,7 @@ import { runBackup } from './backup.js';
 import { seedIfEmpty } from './seed.js';
 
 let __seeded = false;
-function maybeSeed() { if (__seeded) return; __seeded = true; if (process.env.SEED_DEMO === '1') { try { seedIfEmpty(); } catch (e) { console.error('seed failed', e); } } }
+function maybeSeed() { if (__seeded) return; __seeded = true; if (process.env.SEED_DEMO === '1' || process.env.VERCEL) { try { seedIfEmpty(); } catch (e) { console.error('seed failed', e); } } }
 """
 src = HEADER + src[i1:]; print('ok: header')
 rep("const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');\n", '', 'ROOT line')
@@ -71,6 +71,8 @@ if (process.env.CRON_INTERVAL_MINUTES !== '0' && !globalThis.__daCronTimer) {
 }
 """
 (ROOT / 'lib/api-handler.js').write_text(src)
+for _f in ('db.js', 'seed.js', 'domain.js', 'security.js', 'providers.js', 'backup.js'):
+    (ROOT / 'lib' / _f).write_text((ROOT / 'server' / _f).read_text()); print('copied lib/' + _f)
 for bad in ('node:http', 'createServer', 'server.listen', 'fileURLToPath', 'web/dist', 'gzipCached'):
     if src.count(bad): print('WARN leftover', bad, src.count(bad))
 print('lib/api-handler.js written:', len(src.splitlines()), 'lines')
