@@ -1,0 +1,16 @@
+# Self-host on existing hardware only (marginal $0 if you already own the machine + power + internet).
+# Publishing publicly still needs a free subdomain/tunnel/VPS decision — see docs/DEPLOYMENT_GUIDE.md.
+services:
+  marketplace:
+    build: .
+    ports:
+      - "8787:8787"
+    environment:
+      NODE_ENV: production
+      CRON_SECRET: "${CRON_SECRET:-change-me}"
+      EMAIL_PROVIDER: "${EMAIL_PROVIDER:-console}"
+    volumes:
+      - marketplace-data:/app/data
+    restart: unless-stopped
+volumes:
+  marketplace-data:
