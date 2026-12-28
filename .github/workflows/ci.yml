@@ -1,0 +1,13 @@
+name: CI ($0 tier)
+on: [push, pull_request]
+jobs:
+  test-and-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '22' }
+      - run: npm --prefix web ci --no-audit --no-fund
+      - run: npm run build:web
+      - run: npm test
+      # Public-repo Actions minutes are free-tier (Class C/D limits in docs). No secrets, no paid steps.

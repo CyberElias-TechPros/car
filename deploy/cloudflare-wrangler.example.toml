@@ -1,0 +1,21 @@
+# PHASE-2 MIGRATION TARGET — not the current runtime.
+# Current code runs as a Node >=22 server (SQLite file). The SQL is SQLite/D1-portable and
+# providers are abstracted (server/providers.js), so the Worker port is: Pages static frontend +
+# Workers API (D1 + R2 bindings) + Cron trigger. Verify limits at deploy time in
+# docs/FREE_SERVICE_CATALOGUE.md (checked 2026-12-28). Set a $0 Workers spending limit and
+# NEVER enable pay-as-you-go overages.
+name = "managed-vehicle-marketplace-api"
+main = "src/index.ts" # to be created in the Worker port (Tier 4)
+compatibility_date = "2026-12-28"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "marketplace-prod"
+database_id = "REPLACE_AFTER_WRANGLER_D1_CREATE"
+
+[[r2_buckets]]
+binding = "MEDIA"
+bucket_name = "marketplace-media"
+
+[triggers]
+crons = ["0 9 * * *"] # daily stale-listing sweep (Workers Free allows 5 cron triggers/account)

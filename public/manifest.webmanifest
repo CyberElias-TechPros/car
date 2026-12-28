@@ -1,0 +1,9 @@
+{
+  "name": "Managed Vehicle Marketplace",
+  "short_name": "Vehicle Marketplace",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f4f6f9",
+  "theme_color": "#17324D",
+  "icons": []
+}
