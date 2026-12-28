@@ -20,7 +20,7 @@ const login = async (j, email) => (await call('auth/login', { method: 'POST', ja
 
 before(async () => {
   const dir = mkdtempSync(join(tmpdir(), 'mm-test-'));
-  proc = spawn('node', ['server/index.js'], { cwd: process.cwd(), env: { ...process.env, PORT: String(PORT), DB_PATH: join(dir, 't.db'), DATA_DIR: dir, SEED_DEMO: '1', NODE_ENV: 'development' }, stdio: 'ignore' });
+  proc = spawn('node', ['server/index.js'], { cwd: process.cwd(), env: { ...process.env, PORT: String(PORT), DB_PATH: join(dir, 't.db'), DATA_DIR: dir, SEED_DEMO: '1', NODE_ENV: 'development', DEMO_MODE: '0' }, stdio: 'ignore' });
   for (let i = 0; i < 50; i++) { try { const r = await fetch(BASE + '/health'); if (r.ok) return; } catch {} await new Promise((s) => setTimeout(s, 200)); }
   throw new Error('server did not start');
 });
@@ -94,4 +94,13 @@ test('full pipeline: vendor draft+doc -> submit -> inspect -> review -> approve 
   assert.equal(pubr.status, 200, JSON.stringify(pubr.data));
   const mine = await call('public/vehicles?make=Pipeline');
   assert.equal(mine.data.vehicles.length, 1);
+});
+
+test('public lead (no account) creates sales lead for ops inbox', async () => {
+  const { data: pub } = await call('public/vehicles');
+  const r = await call('public/leads', { method: 'POST', body: { name: 'Test Buyer', phone: '08031234567', vehicle_id: pub.vehicles[0].id, type: 'viewing', message: 'Would like to see it Saturday' } });
+  assert.equal(r.status, 201);
+  assert.match(r.data.ref, /^LD-/);
+  const bad = await call('public/leads', { method: 'POST', body: { name: '', phone: '' } });
+  assert.equal(bad.status, 422);
 });

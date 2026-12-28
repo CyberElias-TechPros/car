@@ -2,7 +2,7 @@
 // SQL is SQLite dialect, portable to Cloudflare D1 (same dialect) for the documented
 // Phase-2 Worker port. See docs/ARCHITECTURE.md + docs/DEPLOYMENT_GUIDE.md.
 import { DatabaseSync } from 'node:sqlite';
-import { readFileSync, mkdirSync, existsSync } from 'node:fs';
+import { readFileSync, mkdirSync, existsSync, readdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -16,8 +16,8 @@ const dbPath = process.env.DB_PATH || join(DATA_DIR, 'marketplace.db');
 export const db = new DatabaseSync(dbPath);
 db.exec(`PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON;`);
 
-const schemaPath = join(root, 'migrations', '001_init.sql');
-db.exec(readFileSync(schemaPath, 'utf8'));
+for (const f of readdirSync(join(root, 'migrations')).filter((f) => f.endsWith('.sql')).sort())
+  db.exec(readFileSync(join(root, 'migrations', f), 'utf8'));
 
 export const q = (sql, ...p) => db.prepare(sql).get(...p);
 export const qa = (sql, ...p) => db.prepare(sql).all(...p);

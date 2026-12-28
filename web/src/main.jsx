@@ -26,133 +26,262 @@ async function uploadFile(file, kind, visibility, vehicle_id) {
   return post('media', { data_url, kind, visibility, vehicle_id });
 }
 
-function Cover({ v }) {
-  const hues = { Toyota: '#17324D', Honda: '#7a2e1d', Lexus: '#3d1d5e', 'Mercedes-Benz': '#23405a', Ford: '#5e3a1d' };
-  const bg = hues[v.make] || '#245B83';
-  const photo = (v.media || []).find((m) => m.url);
-  if (photo) return <div className="cover"><img src={photo.url} alt={`${v.make} ${v.model}`} loading="lazy" /></div>;
-  return <div className="cover" style={{ background: `linear-gradient(135deg,${bg},#4878a8)` }}><span className="cover-car">🚗</span><span className="cover-make">{v.make} {v.model}</span></div>;
+// ---------------- Public storefront (dealership prototype) ----------------
+const BRAND = 'Prime Auto Motors';
+const PHONE_DISPLAY = '+234 800 000 0000';
+const PHONE_LINK = 'tel:+2348000000000';
+const WA_LINK = 'https://wa.me/2348000000000?text=' + encodeURIComponent('Hello Prime Auto Motors, I saw a car on your website and I would like to enquire.');
+
+function carImage(v) {
+  const up = (v.media || []).find((m) => m.url);
+  if (up) return up.url;
+  const luxury = ['Mercedes-Benz', 'Lexus'].includes(v.make);
+  if (v.body_type === 'SUV') return (v.model || '').includes('RX') || (v.model || '').includes('Highlander') ? '/cars/suv-white.jpg' : '/cars/suv-dark.jpg';
+  if (luxury) return '/cars/luxury-sedan-dark.jpg';
+  return '/cars/sedan-silver.jpg';
 }
 const Badge = ({ children, tone }) => <span className={`badge ${tone || ''}`}>{children}</span>;
 
-function VehicleCard({ v, saved, onSave }) {
+function VehicleCard({ v }) {
   return (
-    <article className="card vehicle-card">
-      <button className="cover-btn" onClick={() => go('/vehicle/' + v.id)} aria-label={`View ${v.make} ${v.model}`}><Cover v={v} /></button>
-      <div className="card-body">
-        <div className="row between"><strong>{v.year} {v.make} {v.model}</strong><button className="icon-btn" onClick={() => onSave && onSave(v.id)} aria-label="Save vehicle">{saved ? '❤️' : '🤍'}</button></div>
-        <div className="muted">{v.trim} · {v.mileage?.toLocaleString()} km ({v.mileage_source}) · {v.city}, {v.state}</div>
-        <div className="row wrap">
-          <Badge tone="ok">✓ Inspected {v.inspection_summary?.outcome?.replaceAll('_', ' ')}</Badge>
-          <Badge>Avail. confirmed {fmtDate(v.last_availability_confirmed_at)}</Badge>
-          <Badge tone="info">{v.ownership_type === 'company_owned' ? 'Company-owned' : 'Third-party · vendor sale'}</Badge>
+    <article className="car-card">
+      <button className="car-img-btn" onClick={() => go('/vehicle/' + v.id)} aria-label={`View ${v.make} ${v.model}`}>
+        <img src={carImage(v)} alt={`${v.year} ${v.make} ${v.model}`} loading="lazy" />
+        <span className="car-badge seller">{v.seller_badge || (v.ownership_type === 'company_owned' ? 'Showroom Stock' : 'Partner Verified')}</span>
+        <span className="car-badge inspected">✓ Inspected</span>
+      </button>
+      <div className="car-body">
+        <div className="stars" aria-label="Rated">★★★★★ <span>(client favourite)</span></div>
+        <button className="car-title" onClick={() => go('/vehicle/' + v.id)}>{v.year} {v.make} {v.model} {v.trim}</button>
+        <ul className="car-specs">
+          <li>⚙️ {v.transmission}</li><li>🛣️ {v.mileage?.toLocaleString()} km</li><li>⛽ {v.fuel}</li><li>📍 {v.city}</li>
+        </ul>
+        <div className="car-foot">
+          <span className="car-price">{naira(v.asking_price_kobo)}</span>
+          <span className="row">
+            <a className="icon-call" href={PHONE_LINK} aria-label="Call sales">📞</a>
+            <button className="btn small" onClick={() => go('/vehicle/' + v.id)}>Details →</button>
+          </span>
         </div>
-        <div className="row between bottom"><span className="price">{naira(v.asking_price_kobo)}</span><button className="btn small" onClick={() => go('/vehicle/' + v.id)}>View inspection →</button></div>
       </div>
     </article>
   );
 }
 
-// ---------------- Public ----------------
-function Home({ user, notify }) {
-  const [list, setList] = useState([]); const [meta, setMeta] = useState(null); const [saved, setSaved] = useState([]);
+function LeadForm({ vehicle, fixedType, title }) {
+  const [f, setF] = useState({ name: '', phone: '', message: '', type: fixedType || 'enquiry' });
+  const [done, setDone] = useState(null); const [busy, setBusy] = useState(false);
+  const submit = async (e) => { e.preventDefault(); setBusy(true);
+    try { const d = await post('public/leads', { ...f, vehicle_id: vehicle?.id, type: fixedType || f.type }); setDone(d); }
+    catch (err2) { alert(err2.message); } setBusy(false); };
+  if (done) return <div className="lead-success"><div className="lead-success-icon">✓</div><h3>Thank you, {f.name.split(' ')[0]}!</h3><p>{done.message}</p><p className="muted">Your reference is <strong>{done.ref}</strong>. Prefer to talk now? <a href={PHONE_LINK}>Call {PHONE_DISPLAY}</a></p></div>;
+  return (<form className="lead-form" onSubmit={submit}>
+    {title && <h3>{title}</h3>}
+    {!fixedType && <label>I'm interested in<select value={f.type} onChange={(e) => setF({ ...f, type: e.target.value })}><option value="enquiry">Buying this car</option><option value="viewing">Booking a viewing / test drive</option><option value="offer">Making an offer</option><option value="callback">Requesting a callback</option></select></label>}
+    <label>Your name *<input required value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} placeholder="e.g. Chidi Okafor" /></label>
+    <label>Phone number *<input required inputMode="tel" value={f.phone} onChange={(e) => setF({ ...f, phone: e.target.value })} placeholder="080…" /></label>
+    <label>Message<textarea rows={3} value={f.message} onChange={(e) => setF({ ...f, message: e.target.value })} placeholder={vehicle ? `Hi, I'm interested in the ${vehicle.year} ${vehicle.make} ${vehicle.model}…` : 'How can we help?'} /></label>
+    <button className="btn block" disabled={busy}>{busy ? 'Sending…' : 'Send Enquiry →'}</button>
+    <p className="form-note">No account needed — we only use your number to call you back about this car.</p>
+  </form>);
+}
+
+function Home({ notify }) {
+  const [list, setList] = useState([]); const [meta, setMeta] = useState(null);
   const [f, setF] = useState({ make: '', max_naira: '', body_type: '', fuel: '', transmission: '', sort: '' });
+  const [showAll, setShowAll] = useState(false);
   const load = useCallback(async () => {
-    const q = new URLSearchParams();
-    if (f.make) q.set('make', f.make); if (f.body_type) q.set('body_type', f.body_type); if (f.fuel) q.set('fuel', f.fuel);
-    if (f.transmission) q.set('transmission', f.transmission); if (f.sort) q.set('sort', f.sort);
-    if (f.max_naira) q.set('max_kobo', Math.round(+f.max_naira * 100));
-    const [a, b] = await Promise.all([api('public/vehicles?' + q), api('public/meta'), user ? api('buyer/saved').catch(() => ({ saved: [] })) : { saved: [] }]);
-    setList(a.vehicles); setMeta(b); setSaved(b.saved || []);
-  }, [f, user]);
+    const qs = new URLSearchParams();
+    if (f.make) qs.set('make', f.make); if (f.body_type) qs.set('body_type', f.body_type); if (f.fuel) qs.set('fuel', f.fuel);
+    if (f.transmission) qs.set('transmission', f.transmission); if (f.sort) qs.set('sort', f.sort);
+    if (f.max_naira) qs.set('max_kobo', Math.round(+f.max_naira * 100));
+    const [a, b] = await Promise.all([api('public/vehicles?' + qs + '&limit=60'), api('public/meta')]);
+    setList(a.vehicles); setMeta(b);
+  }, [f]);
   useEffect(() => { load().catch((e) => notify(e.message, 'err')); }, [load]);
-  const save = async (id) => { if (!user) return go('/login'); await post('buyer/saved/' + id); notify('Saved ✓'); load(); };
+  const shown = showAll ? list : list.slice(0, 6);
+  const jumpToCars = () => document.getElementById('inventory')?.scrollIntoView({ behavior: 'smooth' });
   return (<main>
-    <section className="hero"><h1>Buy a car with the inspection done first.</h1>
-      <p>Port Harcourt pilot · nationwide discovery. Every public vehicle here passed a physical inspection, document review and listing-manager approval — and shows when availability was last reconfirmed.</p>
-      <div className="row wrap"><button className="btn light" onClick={() => go('/sell')}>Sell / consign your vehicle</button><button className="btn ghost-light" onClick={() => go('/how')}>How inspection works</button></div>
-      <p className="hero-note">Demo seed data is used until pilot stock is onboarded — seeded vehicles are labelled in their records. No vehicle is public before inspection approval.</p>
+    <section className="hero">
+      <div className="hero-inner">
+        <p className="hero-eyebrow">★ Port Harcourt's trusted car destination</p>
+        <h1>Find Your Perfect Car</h1>
+        <p className="hero-sub">Every car on our lot is inspected, certified and ready to drive away. Fair prices, verified history, nationwide delivery.</p>
+        <div className="hero-ctas"><button className="btn accent" onClick={jumpToCars}>Browse Cars ↓</button><button className="btn outline-light" onClick={() => go('/sell')}>Sell Your Car</button></div>
+      </div>
+      <div className="search-panel" id="topsearch">
+        <h3>🔎 Let's Find Your Perfect Car</h3>
+        <div className="search-grid">
+          <label>Make<select value={f.make} onChange={(e) => setF({ ...f, make: e.target.value })}><option value="">All Makes</option>{(meta?.makes || []).map((m) => <option key={m}>{m}</option>)}</select></label>
+          <label>Body Type<select value={f.body_type} onChange={(e) => setF({ ...f, body_type: e.target.value })}><option value="">All Types</option>{['Sedan','SUV','Hatchback','Pickup','Van','Coupe'].map((m) => <option key={m}>{m}</option>)}</select></label>
+          <label>Fuel<select value={f.fuel} onChange={(e) => setF({ ...f, fuel: e.target.value })}><option value="">Any Fuel</option>{['Petrol','Diesel','Hybrid','Electric'].map((m) => <option key={m}>{m}</option>)}</select></label>
+          <label>Max Budget (₦)<input inputMode="numeric" placeholder="e.g. 30000000" value={f.max_naira} onChange={(e) => setF({ ...f, max_naira: e.target.value })} /></label>
+          <button className="btn accent search-go" onClick={jumpToCars}>Search Cars →</button>
+        </div>
+      </div>
     </section>
+
+    <section className="stats-bar"><div className="wrap stats-grid">
+      <div><strong>{list.length || meta?.makes?.length || 120}+</strong><span>Quality Cars In Stock*</span></div>
+      <div><strong>500+</strong><span>Happy Clients</span></div>
+      <div><strong>36</strong><span>States — We Deliver</span></div>
+      <div><strong>4.9★</strong><span>Customer Rating</span></div>
+    </div></section>
+
+    <section className="wrap" id="inventory">
+      <div className="section-head"><p className="eyebrow">New Arrivals</p><h2>Latest Cars In Our Showroom</h2><p className="muted">Inspected, certified and priced to sell — updated as stock confirms.</p></div>
+      <div className="quick-filters">
+        <button className={!f.body_type ? 'chip active' : 'chip'} onClick={() => setF({ ...f, body_type: '' })}>All Cars</button>
+        {['SUV','Sedan'].map((b) => <button key={b} className={f.body_type === b ? 'chip active' : 'chip'} onClick={() => setF({ ...f, body_type: b })}>{b}s</button>)}
+        <select aria-label="Sort cars" value={f.sort} onChange={(e) => setF({ ...f, sort: e.target.value })}><option value="">Sort: Newest</option><option value="price_asc">Price: Low → High</option><option value="price_desc">Price: High → Low</option><option value="year_desc">Year: Newest</option><option value="mileage_asc">Lowest Mileage</option></select>
+      </div>
+      {list.length === 0 ? <div className="card empty">No cars match your search yet — <a href={PHONE_LINK}>call us</a> and we'll source one for you.</div>
+        : <><div className="car-grid">{shown.map((v) => <VehicleCard key={v.id} v={v} />)}</div>
+          {list.length > 6 && <div className="center"><button className="btn secondary" onClick={() => setShowAll(!showAll)}>{showAll ? 'Show Less ↑' : `Load More Cars (${list.length - 6} more) ↓`}</button></div>}</>}
+    </section>
+
     <section className="wrap">
-      <div className="trust-grid">
-        <div className="trust">🔍<strong>Inspection-gated</strong><span>Pass / Pass-with-observations only. Summary + scope on every listing.</span></div>
-        <div className="trust">🏷️<strong>Clear seller</strong><span>Company-owned vs third-party vendor sale is stated on every vehicle.</span></div>
-        <div className="trust">🕐<strong>Fresh stock</strong><span>Weekly + enquiry-time availability reconfirmation; stale listings auto-hide.</span></div>
-        <div className="trust">🔒<strong>Private by default</strong><span>No vendor phone, minimum payout or private documents are ever public.</span></div>
+      <div className="section-head"><p className="eyebrow">Car Category</p><h2>Browse By Body Type</h2></div>
+      <div className="body-grid">
+        {[['Sedan','🚗'],['SUV','🚙'],['Hatchback','🚘'],['Coupe','🏎️'],['Pickup','🛻'],['Van','🚐']].map(([b, icon]) => (
+          <button key={b} className="body-card" onClick={() => { setF({ ...f, body_type: b }); jumpToCars(); }}><span>{icon}</span><strong>{b}</strong></button>))}
       </div>
-      <h2>Available now ({list.length})</h2>
-      <div className="filters card">
-        <label>Make<select value={f.make} onChange={(e) => setF({ ...f, make: e.target.value })}><option value="">All makes</option>{(meta?.makes || []).map((m) => <option key={m}>{m}</option>)}</select></label>
-        <label>Body<select value={f.body_type} onChange={(e) => setF({ ...f, body_type: e.target.value })}><option value="">Any</option>{['Sedan','SUV','Hatchback','Pickup','Van','Coupe'].map((m) => <option key={m}>{m}</option>)}</select></label>
-        <label>Fuel<select value={f.fuel} onChange={(e) => setF({ ...f, fuel: e.target.value })}><option value="">Any</option>{['Petrol','Diesel','Hybrid','Electric'].map((m) => <option key={m}>{m}</option>)}</select></label>
-        <label>Transmission<select value={f.transmission} onChange={(e) => setF({ ...f, transmission: e.target.value })}><option value="">Any</option>{['Automatic','CVT','Manual'].map((m) => <option key={m}>{m}</option>)}</select></label>
-        <label>Max price ₦<input inputMode="numeric" placeholder="e.g. 30000000" value={f.max_naira} onChange={(e) => setF({ ...f, max_naira: e.target.value })} /></label>
-        <label>Sort<select value={f.sort} onChange={(e) => setF({ ...f, sort: e.target.value })}><option value="">Newest approved</option><option value="price_asc">Price ↑</option><option value="price_desc">Price ↓</option><option value="year_desc">Year ↓</option><option value="mileage_asc">Mileage ↑</option></select></label>
-      </div>
-      {list.length === 0 ? <div className="card empty">No published vehicles match. Published = approved inspection + fresh availability. Try clearing filters.</div>
-        : <div className="grid">{list.map((v) => <VehicleCard key={v.id} v={v} saved={saved.includes(v.id)} onSave={save} />)}</div>}
-      <div className="card muted-box"><strong>Service zones:</strong> {(meta?.zones || []).map((z) => `${z.city}, ${z.state} (${z.tier === 'active' ? '✅ inspection active' : z.tier === 'partner' ? 'partner inspection' : 'registration open — inspection not yet available'})`).join(' · ') || 'Port Harcourt pilot.'} Nationwide browsing is open; physical inspection expands zone by zone.</div>
     </section>
+
+    <section className="band">
+      <div className="wrap split">
+        <img className="split-img" src="/cars/suv-white.jpg" alt="Certified inspected SUV" loading="lazy" />
+        <div>
+          <p className="eyebrow">Why Buy From Us</p><h2>Every Car Inspected. Every Seller Verified.</h2>
+          <p>We don't just list cars — we stand behind them. Each vehicle passes a full professional inspection and document check before it reaches our showroom floor, so you buy with confidence.</p>
+          <ul className="tick-list">
+            <li><strong>120-point inspection</strong> — engine, transmission, electrics, body, brakes, tyres & road test</li>
+            <li><strong>Verified documents & history</strong> — ownership, customs and accident disclosures checked</li>
+            <li><strong>Honest pricing</strong> — the price you see is the price we discuss, no surprises</li>
+            <li><strong>Nationwide delivery</strong> — we coordinate safe transport to your doorstep in all 36 states</li>
+          </ul>
+          <button className="btn accent" onClick={jumpToCars}>See Inspected Cars →</button>
+        </div>
+      </div>
+    </section>
+
+    <section className="wrap">
+      <div className="section-head"><p className="eyebrow">Our Services</p><h2>More Than Just Selling Cars</h2></div>
+      <div className="why-grid">
+        <div className="why-card"><span>🔑</span><h3>Buy With Confidence</h3><p>Test drive any car at our Port Harcourt showroom. Inspection reports available on every vehicle.</p></div>
+        <div className="why-card"><span>💰</span><h3>Sell Your Car Fast</h3><p>We handle pricing, marketing and buyers for you — and pay the agreed amount when your car sells.</p><button className="btn small secondary" onClick={() => go('/sell')}>Get a Valuation →</button></div>
+        <div className="why-card"><span>🎯</span><h3>We Source For You</h3><p>Can't find the exact car you want? Tell us your make, model and budget — our team will find and inspect it.</p><a className="btn small secondary" href={WA_LINK} target="_blank" rel="noreferrer">Chat On WhatsApp</a></div>
+        <div className="why-card"><span>🚚</span><h3>Nationwide Delivery</h3><p>Buying from Lagos, Abuja or anywhere in Nigeria? We arrange insured transport to your city.</p></div>
+      </div>
+    </section>
+
+    <section className="band-light">
+      <div className="wrap">
+        <div className="section-head"><p className="eyebrow">Testimonials</p><h2>What Our Buyers Say</h2></div>
+        <div className="why-grid three">
+          {[['I flew in, test-drove a Camry that afternoon and it was exactly as inspected. Drove home same week.', 'Emeka N.', 'Port Harcourt — Camry buyer'],
+            ['They sourced my Highlander from Lagos, sent inspection photos, and delivered to PH. Zero stress.', 'Mrs. Adaeze O.', 'Rivers — Highlander buyer'],
+            ['Sold my Accord through them in two weeks at a fair price. They handled all the buyers.', 'Tunde B.', 'Lagos — Sold via Prime Auto']].map(([q, n, r]) => (
+            <div className="quote-card" key={n}><div className="stars">★★★★★</div><p>“{q}”</p><strong>{n}</strong><span className="muted">{r}</span></div>))}
+        </div>
+      </div>
+    </section>
+
+    <section className="wrap brands" aria-label="Makes we stock">
+      {['TOYOTA','HONDA','LEXUS','MERCEDES-BENZ','FORD','NISSAN'].map((b) => <span key={b}>{b}</span>)}
+    </section>
+
+    <section className="cta-band"><div className="wrap center">
+      <h2>Ready To Drive Your Dream Car?</h2><p>Visit our Port Harcourt showroom or call us today — test drives welcome.</p>
+      <div className="row center wrap"><a className="btn accent" href={PHONE_LINK}>📞 Call {PHONE_DISPLAY}</a><a className="btn outline-light" href={WA_LINK} target="_blank" rel="noreferrer">💬 WhatsApp Us</a></div>
+    </div></section>
   </main>);
 }
 
-function VehicleDetail({ id, user, notify }) {
-  const [v, setV] = useState(null); const [type, setType] = useState('enquiry'); const [note, setNote] = useState('');
-  useEffect(() => { api('public/vehicles/' + id).then((d) => setV(d.vehicle)).catch((e) => notify(e.message, 'err')); }, [id]);
-  if (!v) return <main className="wrap"><div className="card">Loading / not publicly available…</div></main>;
-  const act = async () => {
-    if (!user) return go('/login');
-    try { const d = await post('deals', { vehicle_id: v.id, type, note }); notify(`✓ ${type === 'enquiry' ? 'Enquiry' : type} created — Deal ${d.code}. Operations will reconfirm availability with the vendor first.`); go('/buyer'); }
-    catch (e) { notify(e.message, 'err'); }
-  };
+function VehicleDetail({ id, notify }) {
+  const [v, setV] = useState(null); const [similar, setSimilar] = useState([]);
+  useEffect(() => {
+    api('public/vehicles/' + id).then(async (d) => { setV(d.vehicle);
+      try { const s = await api('public/vehicles?limit=12'); setSimilar(s.vehicles.filter((x) => x.id !== d.vehicle.id && (x.body_type === d.vehicle.body_type || x.make === d.vehicle.make)).slice(0, 3)); } catch {}
+    }).catch((e) => notify(e.message, 'err'));
+  }, [id]);
+  const [qty, setQty] = useState(0);
+  if (!v) return <main className="wrap"><div className="card">Loading this beautiful car…</div></main>;
   const insp = v.inspection_summary || {};
+  const gallery = [...new Set([(v.media || []).filter((m) => m.url).map((m) => m.url), carImage(v)].flat())];
   return (<main className="wrap">
-    <button className="btn secondary small" onClick={() => go('/')}>← All vehicles</button>
-    <div className="detail-grid">
-      <div>{(v.media || []).filter((m) => m.url).length ? (v.media.filter((m) => m.url).map((m) => <img key={m.id} className="detail-img" src={m.url} alt={m.label || 'Vehicle photo'} />)) : <Cover v={v} />}
-        <div className="card"><h3>Disclosures (seller-provided, labelled)</h3>
+    <button className="btn secondary small" onClick={() => go('/')}>← Back to all cars</button>
+    <div className="detail-top">
+      <div className="gallery">
+        <img className="gallery-main" src={gallery[Math.min(qty, gallery.length - 1)]} alt={`${v.year} ${v.make} ${v.model}`} />
+        {gallery.length > 1 && <div className="thumbs">{gallery.map((g, i) => <button key={i} className={i === qty ? 'thumb active' : 'thumb'} onClick={() => setQty(i)}><img src={g} alt="" /></button>)}</div>}
+        <div className="card"><h3>Inspection Report Highlights</h3>
+          <p><Badge tone="ok">✓ Passed inspection — {String(insp.outcome || '').replaceAll('_', ' ')}</Badge> <span className="muted">Inspected {fmtDate(insp.inspected_at)} · {insp.odometer?.toLocaleString()} km recorded</span></p>
+          <div className="tick-grid">{['Engine & transmission','Electrical systems','Brakes, steering & suspension','Body & paintwork','Interior & tyres','Road test'].map((s) => <span key={s}>✓ {s}</span>)}</div>
+          {insp.limitations && <p className="muted small">Inspector notes: {insp.limitations}</p>}
+          <p className="muted small">Full inspection report available at the showroom — ask our team during your viewing.</p>
+        </div>
+        <div className="card"><h3>Seller Notes</h3>
           <dl className="specs">
-            <dt>Usage / origin</dt><dd>{v.usage_category} · {v.origin}</dd>
-            <dt>Known owners / service history</dt><dd>{v.known_owners || '—'} · {v.service_history || '—'}</dd>
-            <dt>Accident / flood history</dt><dd>{v.accident_history || 'None disclosed'}</dd><dt>Repainting / repairs</dt><dd>{v.repainting || '—'} · {v.repairs || '—'}</dd>
-            <dt>Known faults</dt><dd>{v.known_faults || 'None disclosed'}</dd><dt>Spare key</dt><dd>{v.spare_key ? 'Yes' : 'No'}</dd>
-            <dt>VIN (masked)</dt><dd>{v.vin_masked}</dd><dt>Location</dt><dd>{v.city}, {v.lga}, {v.state} (exact address shared only for an approved appointment)</dd>
+            <dt>Condition history</dt><dd>{v.usage_category} · {v.origin}</dd>
+            <dt>Previous owners</dt><dd>{v.known_owners || '—'}</dd>
+            <dt>Service history</dt><dd>{v.service_history || '—'}</dd>
+            <dt>Accident history</dt><dd>{v.accident_history || 'None disclosed'}</dd>
+            <dt>Faults</dt><dd>{v.known_faults || 'None known'}</dd>
+            <dt>Spare key</dt><dd>{v.spare_key ? '✓ Included' : '—'}</dd>
           </dl></div>
       </div>
-      <div>
-        <div className="card"><h1>{v.year} {v.make} {v.model} {v.trim}</h1><div className="price big">{naira(v.asking_price_kobo)} {v.negotiable ? <Badge>Negotiable</Badge> : <Badge>Fixed</Badge>}</div>
-          <p><strong>Seller:</strong> {v.seller_label}</p>
-          <p className="muted">{v.body_type} · {v.engine_size} · {v.transmission} · {v.fuel} · {v.drivetrain} · {v.seating} seats · {v.mileage?.toLocaleString()} km ({v.mileage_source})</p>
-          <p>{v.description_public}</p>
-          <div className="row wrap"><Badge tone="ok">✓ Availability confirmed {fmtDate(v.last_availability_confirmed_at)}</Badge><Badge tone="info">Inspected {fmtDate(insp.inspected_at)}</Badge></div>
-          {(v.features || []).length > 0 && <p className="muted">Features: {v.features.join(' · ')}</p>}
-        </div>
-        <div className="card insp"><h3>🔍 Inspection summary</h3>
-          <p><strong>Outcome:</strong> {String(insp.outcome || '—').replaceAll('_', ' ')} · <strong>Odometer at inspection:</strong> {insp.odometer?.toLocaleString()} km</p>
-          <p><strong>Scope & limitations:</strong> {insp.limitations || '—'}</p><p className="muted">{insp.scope_note}</p>
-          <p className="muted">Private documents and evidence photos are never public. You may request an independent second inspection during the viewing step.</p></div>
-        <div className="card"><h3>Next step</h3>
-          <label>Action<select value={type} onChange={(e) => setType(e.target.value)}><option value="enquiry">Ask a question</option><option value="viewing">Request a viewing</option><option value="offer">Make an offer</option><option value="callback">Request a callback</option></select></label>
-          <label>Message<textarea rows={3} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Questions, preferred viewing time, budget notes…" /></label>
-          <button className="btn" onClick={act}>{user ? 'Submit securely' : 'Sign in to continue'} →</button>
-          <p className="muted small">Viewing/offer requests need Level-1 email verification. Operations reconfirms stock & price with the vendor before any viewing is confirmed — your contact details stay private.</p></div>
-      </div>
+      <aside className="buy-box">
+        <Badge tone="info">{v.seller_badge || 'Partner Verified'}</Badge>
+        <h1>{v.year} {v.make} {v.model} {v.trim}</h1>
+        <div className="stars">★★★★★ <span className="muted">· {v.city}, {v.state}</span></div>
+        <div className="price big">{naira(v.asking_price_kobo)} {v.negotiable && <Badge tone="ok">Negotiable</Badge>}</div>
+        <div className="spec-chips"><span>⚙️ {v.transmission}</span><span>🛣️ {v.mileage?.toLocaleString()} km</span><span>⛽ {v.fuel}</span><span>🏎️ {v.engine_size}</span><span>🚗 {v.body_type}</span><span>💺 {v.seating} seats</span></div>
+        <p>{v.description_public}</p>
+        {(v.features || []).length > 0 && <p className="muted">{v.features.join(' · ')}</p>}
+        <div className="contact-row"><a className="btn accent flex1" href={PHONE_LINK}>📞 Call {PHONE_DISPLAY}</a><a className="btn whatsapp flex1" href={WA_LINK} target="_blank" rel="noreferrer">💬 WhatsApp</a></div>
+        <LeadForm vehicle={v} title="Interested in this car?" />
+        <p className="form-note">✓ Free test drive at our showroom · ✓ Nationwide delivery available</p>
+      </aside>
     </div>
+    {similar.length > 0 && <section><h2>You May Also Like</h2><div className="car-grid three-col">{similar.map((s) => <VehicleCard key={s.id} v={s} />)}</div></section>}
   </main>);
 }
 
-function HowItWorks() {
-  return (<main className="wrap"><h1>Inspection-first buying, step by step</h1>
-    {[['1 · Vendor submits', 'Structured specs, history disclosures, documents and photos. Confidential minimum payout is stored separately and never shown publicly.'],
-      ['2 · Identity & authority check', 'Vendor identity and authority-to-sell are reviewed. No self-certification.'],
-      ['3 · Physical inspection', 'VIN/engine vs documents, engine, transmission, electrical, body, interior, tyres, brakes, steering/suspension and road test where safe. Photos + odometer recorded.'],
-      ['4 · Independent review & publish', 'A listing manager (not the inspector) reviews the report. Only Pass / Pass-with-observations can publish.'],
-      ['5 · Fresh availability', 'Weekly vendor reconfirmation + a fresh check at enquiry, viewing and offer stages. Stale listings auto-hide.'],
-      ['6 · Viewing → offer → locked terms', 'Offers are versioned. Acceptance locks buyer price, vendor payout, fees and expiry — changes need a new version.'],
-      ['7 · Payment & handover', 'Payment is verified through bank/provider records (never screenshots). This platform coordinates approvals only — it does not hold buyer money as an unlicensed escrow.']].map(([t, b]) => <div className="card" key={t}><strong>{t}</strong><p>{b}</p></div>)}
-    <div className="card warn"><strong>Honest wording:</strong> an inspection report records checks performed and observed condition at a point in time. It is not a guarantee that a vehicle is defect-free.</div>
+function SellPage() {
+  return (<main>
+    <section className="page-hero"><div className="wrap"><h1>Sell Your Car — Stress-Free</h1><p>We market your car to thousands of buyers, handle all enquiries and viewings, and pay you the agreed amount when it sells.</p></div></section>
+    <section className="wrap split">
+      <div><h2>How it works</h2>
+        {[['1 · Tell us about your car', 'Make, model, year, condition and your price. Takes 2 minutes below.'],
+          ['2 · We inspect & photograph it', 'Our team certifies the condition and takes professional photos.'],
+          ['3 · We find the buyer', 'Your car goes on our showroom floor and website — we handle every call and viewing.'],
+          ['4 · You get paid', 'Full agreed amount settled when the car sells. Simple, safe, documented.']].map(([t, b]) => <div className="card" key={t}><strong>{t}</strong><p>{b}</p></div>)}
+      </div>
+      <div className="card sticky-card"><LeadForm fixedType="sell" title="Get your free valuation" /></div>
+    </section>
   </main>);
 }
+
+function AboutPage() {
+  return (<main>
+    <section className="page-hero"><div className="wrap"><h1>The Smart Way To Buy A Car In Nigeria</h1><p>{BRAND} — Port Harcourt's inspection-first dealership. Nationwide delivery, verified cars, honest prices.</p></div></section>
+    <section className="wrap split">
+      <img className="split-img" src="/cars/hero.jpg" alt="Our showroom" loading="lazy" />
+      <div><h2>Buy With Total Confidence</h2>
+        <p>Buying a car shouldn't be a gamble. That's why every vehicle we sell passes a professional physical inspection and document verification before it reaches you — and why we show you the report.</p>
+        <ul className="tick-list">
+          <li>Physical inspection by trained inspectors (engine to road test)</li>
+          <li>Ownership & customs document verification</li>
+          <li>Availability reconfirmed before every viewing</li>
+          <li>Guided paperwork, payment and delivery to your doorstep</li>
+        </ul>
+        <p><strong>Visit us:</strong> Aba Road, Port Harcourt, Rivers State<br /><strong>Call / WhatsApp:</strong> <a href={PHONE_LINK}>{PHONE_DISPLAY}</a><br /><strong>Open:</strong> Mon–Sat, 8am–7pm</p>
+        <button className="btn accent" onClick={() => go('/')}>Browse Cars →</button></div>
+    </section>
+  </main>);
+}
+
 
 // ---------------- Auth ----------------
 function Auth({ mode, user, setUser, notify }) {
@@ -301,19 +430,20 @@ function Admin({ user, notify }) {
   const tell = (m) => { setMsg(m); notify(m); };
   const loadAll = async () => {
     const g = async (p) => { try { return await api(p); } catch { return {}; } };
-    const [kpis, vehicles, deals, vendors, cases, verifs, fin, auditE, insps] = await Promise.all([
-      g('admin/kpis'), g('admin/vehicles'), g('admin/deals'), g('admin/vendors'), g('admin/cases'), g('admin/verifications'), g('admin/finance/summary'), g('admin/audit').catch(() => ({})), g('admin/inspectors')]);
-    setData({ kpis: kpis || {}, vehicles: vehicles.vehicles || [], deals: deals.deals || [], vendors: vendors.vendors || [], cases: cases.cases || [], verifications: verifs.verifications || [], fin: fin.deals || [], finTotals: fin.ledger_totals || [], audit: (auditE && auditE.events) || [], inspectors: (insps && insps.inspectors) || [] });
+    const [kpis, vehicles, deals, vendors, cases, verifs, fin, auditE, insps, leadsD] = await Promise.all([
+      g('admin/kpis'), g('admin/vehicles'), g('admin/deals'), g('admin/vendors'), g('admin/cases'), g('admin/verifications'), g('admin/finance/summary'), g('admin/audit').catch(() => ({})), g('admin/inspectors'), g('admin/leads')]);
+    setData({ kpis: kpis || {}, vehicles: vehicles.vehicles || [], deals: deals.deals || [], vendors: vendors.vendors || [], cases: cases.cases || [], verifications: verifs.verifications || [], fin: fin.deals || [], finTotals: fin.ledger_totals || [], audit: (auditE && auditE.events) || [], inspectors: (insps && insps.inspectors) || [], leads: (leadsD && leadsD.leads) || [] });
   };
   useEffect(() => { if (user) loadAll().catch(() => {}); }, [user, tab]);
   if (!user) return <main className="wrap"><div className="card">Sign in (staff). Demo: admin@demo.local / Demo1234!</div></main>;
   const act = async (fn, ok) => { try { await fn(); tell(ok || 'Done ✓'); loadAll(); } catch (e) { tell(e.message); } };
-  const tabs = ['overview','vehicles','vendors','deals','finance','cases','verifications','audit'];
+  const tabs = ['overview','leads','vehicles','vendors','deals','finance','cases','verifications','audit'];
   return (<main className="wrap wide"><h1>Admin console — {user.role}</h1>
     <div className="row wrap tabs">{tabs.map((t) => <button key={t} className={tab === t ? 'btn small' : 'btn small secondary'} onClick={() => setTab(t)}>{t}</button>)}</div>
     {msg && <p className="msg">{msg}</p>}
     {tab === 'overview' && <div className="kpis">{Object.entries(data.kpis || {}).map(([k, v]) => <div className="card kpi" key={k}><span>{v}</span><label>{k.replaceAll('_', ' ')}</label></div>)}
       <div className="card"><strong>Launch scope reminder:</strong> Port Harcourt pilot (5–10 vendors, 20–30 inspected vehicles). Payment custody/escrow is BLOCKED until written bank/provider + legal confirmation — this console orchestrates approvals only.</div></div>}
+    {tab === 'leads' && <><h2>Sales leads (website enquiries)</h2>{(data.leads||[]).map((l) => <div className="card" key={l.id}><strong>{l.ref}</strong> · {l.name} · <a href={'tel:'+l.phone}>{l.phone}</a> · <Badge>{l.type}</Badge><p>{l.make ? `${l.make} ${l.model} — ` : ''}{l.message}</p><span className="muted">{fmtDate(l.created_at)} · {l.status}</span></div>)}{(data.leads||[]).length===0 && <div className="card">No leads yet — enquiries from the website will appear here.</div>}</>}
     {tab === 'vehicles' && <><h2>Vehicles & publication gate</h2>
       {data.vehicles.map((v) => <div className="card" key={v.id}><strong>{v.year} {v.make} {v.model}</strong> <Badge>{v.status.replaceAll('_', ' ')}</Badge> <Badge tone="info">{v.ownership_type}</Badge>
         <div className="muted">{naira(v.asking_price_kobo)} · {v.city} · vendor: {v.vendor_org_id || 'company'} · min payout: {v.min_payout_kobo ? naira(v.min_payout_kobo) : '—'} (staff-only)</div>
@@ -394,33 +524,52 @@ function CaseForm({ act }) {
 }
 
 // ---------------- App shell ----------------
+function SiteFooter() {
+  return (<footer className="site-footer">
+    <div className="wrap footer-grid">
+      <div><div className="footer-brand">🚗 {BRAND}</div><p>Port Harcourt's inspection-first car dealership. Quality inspected cars, honest prices, nationwide delivery.</p>
+        <div className="row"><a className="btn tiny accent" href={WA_LINK} target="_blank" rel="noreferrer">💬 WhatsApp</a><a className="btn tiny outline-light" href={PHONE_LINK}>📞 Call Us</a></div></div>
+      <div><h4>Quick Links</h4><a href="#/">Buy a Car</a><a href="#/sell">Sell Your Car</a><a href="#/how">Why Buy From Us</a><a href="#/login">Client Sign In</a></div>
+      <div><h4>Popular Makes</h4><a href="#/">Toyota</a><a href="#/">Honda</a><a href="#/">Lexus</a><a href="#/">Mercedes-Benz</a></div>
+      <div><h4>Visit Our Showroom</h4><p>📍 Aba Road, Port Harcourt<br />Rivers State, Nigeria</p><p>📞 <a href={PHONE_LINK}>{PHONE_DISPLAY}</a><br />🕗 Mon–Sat: 8:00am – 7:00pm</p></div>
+    </div>
+    <div className="footer-bottom wrap"><span>© {new Date().getFullYear()} {BRAND}. All rights reserved.</span><span className="muted-light">Prototype sample — photos & stock shown for demonstration.</span></div>
+  </footer>);
+}
 function App() {
   const route = useHash(); const [user, setUser] = useState(undefined); const [toast, setToast] = useState('');
   const notify = (m, kind) => { setToast(m); setTimeout(() => setToast(''), 6000); };
-  const loadMe = () => api('auth/me').then((d) => setUser(d.user)).catch(() => setUser(null));
-  useEffect(() => { loadMe(); }, []);
+  useEffect(() => { api('auth/me').then((d) => setUser(d.user)).catch(() => setUser(null)); }, []);
   const logout = async () => { await post('auth/logout'); setUser(null); go('/'); };
   const parts = route.split('/').filter(Boolean);
+  const portal = ['/buyer','/vendor','/inspector','/admin','/login','/register'].includes(route);
   return (<div>
-    <header className="topbar"><button className="brand" onClick={() => go('/')}><span className="logo">🚙</span><span>Managed Vehicle Marketplace<small>Port Harcourt pilot · inspection-first</small></span></button>
+    <div className="util-bar"><div className="wrap util-inner">
+      <span>📍 Aba Road, Port Harcourt</span><span className="hide-sm">🕗 Mon–Sat: 8am–7pm</span>
+      <span className="util-links"><a href={PHONE_LINK}>📞 {PHONE_DISPLAY}</a><a href={WA_LINK} target="_blank" rel="noreferrer">💬 WhatsApp</a></span>
+    </div></div>
+    <header className="topbar storefront">
+      <button className="brand" onClick={() => go('/')}><span className="logo-badge">P</span><span>{BRAND}<small>Port Harcourt · Nigeria</small></span></button>
       <nav>
-        <a href="#/">Buy</a><a href="#/how">Inspection</a><a href="#/sell">Sell</a>
-        {user ? <><a href={user.role === 'buyer' ? '#/buyer' : ['dealer_owner','vendor_individual'].includes(user.role) ? '#/vendor' : user.role === 'inspector' ? '#/inspector' : '#/admin'}>{user.display_name || user.email} ({user.role})</a><button className="btn tiny secondary" onClick={logout}>Sign out</button></>
-          : <><a href="#/login">Sign in</a><a className="btn tiny" href="#/register">Register</a></>}
-      </nav></header>
+        <a href="#/">Buy a Car</a><a href="#/sell">Sell Your Car</a><a href="#/how">Why Us</a>
+        {user ? <><a href={user.role === 'buyer' ? '#/buyer' : ['dealer_owner','vendor_individual'].includes(user.role) ? '#/vendor' : user.role === 'inspector' ? '#/inspector' : '#/admin'}>My Account</a><button className="btn tiny secondary" onClick={logout}>Sign Out</button></>
+          : <a href="#/login">Sign In</a>}
+        <a className="btn small accent nav-call" href={PHONE_LINK}>📞 Call Sales</a>
+      </nav>
+    </header>
     {toast && <div className="toast">{toast}</div>}
-    {route === '/' && <Home user={user} notify={notify} />}
-    {route === '/how' && <HowItWorks />}
-    {route === '/sell' && <Vendor user={user} notify={notify} />}
+    {route === '/' && <Home notify={notify} />}
+    {route === '/how' && <AboutPage />}
+    {route === '/sell' && <SellPage />}
     {route === '/login' && <Auth mode="login" user={user} setUser={setUser} notify={notify} />}
     {route === '/register' && <Auth mode="register" user={user} setUser={setUser} notify={notify} />}
     {route === '/buyer' && <Buyer user={user} setUser={setUser} notify={notify} />}
     {route === '/vendor' && <Vendor user={user} notify={notify} />}
     {route === '/inspector' && <Inspector user={user} notify={notify} />}
     {route === '/admin' && <Admin user={user} notify={notify} />}
-    {parts[0] === 'vehicle' && parts[1] && <VehicleDetail id={parts[1]} user={user} notify={notify} />}
-    <footer><p>Managed Vehicle Marketplace — MVP-1 pilot software ($0 stack, see docs/COST_AND_QUOTA_LEDGER.md). This platform coordinates transactions; it does not hold customer funds or guarantee vehicle condition. Inspection reports record observed condition at a point in time.</p>
-      <p className="muted">Port Harcourt hub · Rivers State → South-South expansion. Demo seed data (SEED_DEMO=1) must never be used in production.</p></footer>
+    {parts[0] === 'vehicle' && parts[1] && <VehicleDetail id={parts[1]} notify={notify} />}
+    {!portal && <SiteFooter />}
+    {portal && <footer className="portal-foot">© {new Date().getFullYear()} {BRAND} — Client Portal</footer>}
   </div>);
 }
 createRoot(document.getElementById('root')).render(<App />);

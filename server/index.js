@@ -15,6 +15,10 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const PORT = process.env.PORT || 8787;
 const IS_PROD = process.env.NODE_ENV === 'production';
 const COOKIE = 'mm_session';
+// PROTOTYPE/DEMO MODE (bid sample): verification + freshness + publication gates are
+// relaxed so the sales journey is frictionless. Strict behaviour = DEMO_MODE=0 (tests run strict).
+// Restore DEMO_MODE=0 before any real public/commercial deployment. See docs/PROTOTYPE_NOTES.md.
+export const DEMO_MODE = process.env.DEMO_MODE !== '0';
 
 if (process.env.SEED_DEMO === '1') { try { (await import('./seed.js')).seedIfEmpty(); } catch (e) { console.error('seed failed', e); } }
 
@@ -57,7 +61,8 @@ function publicVehicleProjection(v) {
   const lastConf = q(`SELECT created_at result FROM availability_confirmations WHERE vehicle_id=? ORDER BY created_at DESC LIMIT 1`, v.id);
   return {
     id: v.id, ownership_type: v.ownership_type,
-    seller_label: v.ownership_type === 'company_owned' ? 'Sold by the marketplace company (company-owned stock)' : 'Third-party vehicle — sold by its vendor, coordinated by the marketplace',
+    seller_label: v.ownership_type === 'company_owned' ? 'Showroom stock — sold & serviced by us' : 'Verified partner stock — sold with our coordination & support',
+    seller_badge: v.ownership_type === 'company_owned' ? 'Showroom Stock' : 'Partner Verified',
     make: v.make, model: v.model, year: v.year, trim: v.trim, body_type: v.body_type, fuel: v.fuel, transmission: v.transmission,
     engine_size: v.engine_size, drivetrain: v.drivetrain, seating: v.seating, mileage: v.mileage, mileage_source: v.mileage_source,
     usage_category: v.usage_category, origin: v.origin, known_owners: v.known_owners, service_history: v.service_history,
@@ -72,6 +77,7 @@ function publicVehicleProjection(v) {
 }
 const safeJson = (s, d) => { try { return JSON.parse(s || ''); } catch { return d; } };
 function freshPublished() {
+  if (DEMO_MODE) return; // prototype: never auto-hide sample stock
   const rows = qa(`SELECT * FROM vehicles WHERE status IN ('published','confirmation_due')`);
   for (const v of rows) {
     const last = q(`SELECT created_at c FROM availability_confirmations WHERE vehicle_id=? ORDER BY created_at DESC LIMIT 1`, v.id)?.c || v.last_confirmed_at;
@@ -131,7 +137,7 @@ const server = http.createServer(async (req, res) => {
     const B = req.method === 'POST' ? await body(req).catch((e) => { throw Object.assign(new Error(e.message), { code: 413 }); }) : {};
 
     // ----- health / public -----
-    if (route === 'health') return json(res, 200, { ok: true, service: 'managed-vehicle-marketplace', env: IS_PROD ? 'production' : 'development', time: nowISO() });
+    if (route === 'health') return json(res, 200, { ok: true, service: 'managed-vehicle-marketplace', env: IS_PROD ? 'production' : 'development', demo_mode: DEMO_MODE, time: nowISO() });
     if (route === 'public/meta' && req.method === 'GET') {
       freshPublished();
       return json(res, 200, {
@@ -282,6 +288,25 @@ const server = http.createServer(async (req, res) => {
     }
     if (route === 'buyer/deals' && req.method === 'GET') { const u = needUser(req, res); if (!u) return; return json(res, 200, { deals: qa(`SELECT * FROM deals WHERE buyer_id=? ORDER BY created_at DESC`, u.id) }); }
 
+    // ----- public sales leads: no account, no OTP — name + phone is enough (prototype storefront) -----
+    if (route === 'public/leads' && req.method === 'POST') {
+      const name = String(B.name || '').trim(); const phone = String(B.phone || '').trim();
+      if (!name || phone.replace(/\D/g, '').length < 7) return err(res, 422, 'Please add your name and a valid phone number so we can call you back.');
+      let vehicle = null;
+      if (B.vehicle_id) { vehicle = q(`SELECT * FROM vehicles WHERE id=?`, B.vehicle_id); if (!vehicle) return err(res, 404, 'That car is no longer listed — call us and we will help you find another.'); }
+      const id = uid('lead_'); const ref = 'LD-' + Math.random().toString(36).slice(2, 8).toUpperCase();
+      run(`INSERT INTO leads(id,ref,name,phone,email,vehicle_id,type,message,status,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)`,
+        id, ref, name.slice(0, 120), phone.slice(0, 40), String(B.email || '').slice(0, 160), vehicle?.id || null,
+        ['enquiry','viewing','offer','callback','sell','sourcing'].includes(B.type) ? B.type : 'enquiry',
+        String(B.message || '').slice(0, 2000), 'new', nowISO());
+      audit(null, 'lead.created', 'lead', id, { ref, type: B.type, vehicle: vehicle?.id }, ip);
+      qa(`SELECT id FROM users WHERE role IN ('operations','super_admin')`).forEach((o) => notify(o.id, `New sales lead ${ref}`, `${name} (${phone}) — ${vehicle ? vehicle.make + ' ' + vehicle.model : B.type || 'general enquiry'}`));
+      return json(res, 201, { ok: true, ref, message: `Thanks ${name.split(' ')[0]}! Our sales team will call ${phone} shortly.` });
+    }
+    if (route === 'admin/leads' && req.method === 'GET') {
+      const u = needUser(req, res, D.STAFF_ROLES); if (!u) return;
+      return json(res, 200, { leads: qa(`SELECT l.*,v.make,v.model FROM leads l LEFT JOIN vehicles v ON v.id=l.vehicle_id ORDER BY l.created_at DESC LIMIT 100`) });
+    }
     // ----- enquiries / deals (public surface) -----
     if (route === 'deals' && req.method === 'POST') {
       const u = needUser(req, res); if (!u) return;
@@ -289,8 +314,8 @@ const server = http.createServer(async (req, res) => {
       const v = q(`SELECT * FROM vehicles WHERE id=?`, B.vehicle_id);
       if (!v) return err(res, 404, 'Vehicle not found');
       const highIntent = ['viewing', 'offer', 'sourcing'].includes(B.type);
-      if (highIntent && u.verification_level < 1) return err(res, 403, 'Verify your email (Level 1 OTP) before viewing/offer requests', { needs_level: 1 });
-      if (highIntent && v.status !== 'published') return err(res, 422, 'Vehicle is not currently available to book. It may be awaiting fresh availability confirmation.');
+      if (highIntent && u.verification_level < 1 && !DEMO_MODE) return err(res, 403, 'Verify your email (Level 1 OTP) before viewing/offer requests', { needs_level: 1 });
+      if (highIntent && v.status !== 'published' && !DEMO_MODE) return err(res, 422, 'Vehicle is not currently available to book. It may be awaiting fresh availability confirmation.');
       const code = 'DL-' + Math.random().toString(36).slice(2, 8).toUpperCase();
       const id = uid('deal_');
       run(`INSERT INTO deals(id,code,buyer_id,vehicle_id,vendor_org_id,channel,type,status,buyer_note,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)`,
@@ -319,7 +344,7 @@ const server = http.createServer(async (req, res) => {
     }
     if (seg[0] === 'deals' && seg[2] === 'offers' && req.method === 'POST') {
       const u = needUser(req, res); if (!u) return;
-      if (u.role === 'buyer' && u.verification_level < 1) return err(res, 403, 'Level 1 verification required for offers');
+      if (u.role === 'buyer' && u.verification_level < 1 && !DEMO_MODE) return err(res, 403, 'Level 1 verification required for offers');
       const d = q(`SELECT * FROM deals WHERE id=?`, seg[1]); if (!d) return err(res, 404, 'Deal not found');
       const amount = Math.round(+B.amount_naira * 100);
       if (!amount || amount <= 0) return err(res, 422, 'Offer amount required');
@@ -449,6 +474,13 @@ const server = http.createServer(async (req, res) => {
         transitionVehicle(v, 'approved', u, 'approved for publication', res);
         return json(res, 200, { ok: true });
       }
+      if (B.action === 'publish' && DEMO_MODE) {
+        run(`UPDATE vehicles SET status='published',updated_at=? WHERE id=?`, nowISO(), v.id);
+        run(`INSERT INTO vehicle_status_events(id,vehicle_id,from_status,to_status,actor_id,note,created_at) VALUES(?,?,?,?,?,?,?)`, uid('vs_'), v.id, v.status, 'published', u.id, 'DEMO_MODE publish (prototype)', nowISO());
+        run(`INSERT INTO availability_confirmations(id,vehicle_id,confirmed_by,result,source,created_at) VALUES(?,?,?,?,?,?)`, uid('av_'), v.id, u.id, 'available','demo_publish', nowISO());
+        audit(u.id, 'vehicle.demo_publish_bypass', 'vehicle', v.id, {}, ip);
+        return json(res, 200, { ok: true, demo_bypass: true });
+      }
       if (B.action === 'publish') {
         const blockers = gateCheck(v);
         if (blockers.length) return err(res, 422, 'Publication gate not met', { blockers });
@@ -486,7 +518,7 @@ const server = http.createServer(async (req, res) => {
       const d = q(`SELECT * FROM deals WHERE id=?`, seg[2]); if (!d) return err(res, 404, 'Deal not found');
       if (B.assign_staff_id) run(`UPDATE deals SET assigned_staff_id=? WHERE id=?`, B.assign_staff_id, d.id);
       // Enquiry-time reconfirmation gate: viewing/offer/payment progression needs fresh confirmation.
-      if (['viewing_scheduled','offer_submitted','payment_pending'].includes(B.to)) {
+      if (['viewing_scheduled','offer_submitted','payment_pending'].includes(B.to) && !DEMO_MODE) {
         const last = q(`SELECT created_at c FROM availability_confirmations WHERE vehicle_id=? ORDER BY created_at DESC LIMIT 1`, d.vehicle_id)?.c;
         if (!last || D.confirmationDue(last)) return err(res, 422, 'Fresh vendor availability reconfirmation required before progression (PRD §13)', { last_confirmed_at: last });
       }
