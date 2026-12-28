@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useCallback } from 'react';
+import React, { useEffect, useState, useCallback, useRef } from 'react';
 import { createRoot } from 'react-dom/client';
 import './styles.css';
 
@@ -11,9 +11,9 @@ const api = async (path, opts = {}) => {
 const post = (p, b) => api(p, { method: 'POST', body: JSON.stringify(b || {}) });
 const naira = (k) => '₦' + Math.round((k || 0) / 100).toLocaleString('en-NG');
 const fmtDate = (s) => s ? new Date(s).toLocaleString('en-NG', { dateStyle: 'medium', timeStyle: 'short' }) : '—';
-const routeFromLocation = () => { const h = location.hash.slice(1); if (h) return h; const p = location.pathname.replace(/\/index\.html$/, '').replace(/\/$/, '') || '/'; return p.startsWith('/') ? p : '/'; };
+const routeFromLocation = () => { if (typeof location === 'undefined') return '/'; const h = location.hash.slice(1); if (h) return h; const p0 = location.pathname.replace(/\/index\.html$/, '').replace(/\/$/, '') || '/'; const p = p0 + (location.search || ''); return p.startsWith('/') ? p : '/'; };
 const useHash = () => { const [h, setH] = useState(routeFromLocation); useEffect(() => { const f = () => setH(routeFromLocation()); addEventListener('hashchange', f); addEventListener('popstate', f); return () => { removeEventListener('hashchange', f); removeEventListener('popstate', f); }; }, []); return h; };
-const go = (p) => { location.hash = p; };
+const go = (p) => { history.pushState(null, '', p); dispatchEvent(new PopStateEvent('popstate')); };
 
 function compressImage(file) {
   return new Promise((resolve, reject) => {
@@ -1701,15 +1701,44 @@ function App() {
   const [drawer, setDrawer] = useState(false); const [searchOpen, setSearchOpen] = useState(false); const [kw, setKw] = useState('');
   const [favCount, setFavCount] = useState(getFavs().length); const [cmpCount, setCmpCount] = useState(getCompare().length);
   const [showTop, setShowTop] = useState(false); const [loaded, setLoaded] = useState(false);
+  const navTypeRef = useRef('push'); const scrollCacheRef = useRef({}); const rawRouteRef = useRef(rawRoute); rawRouteRef.current = rawRoute;
   const notify = (m, kind) => { setToast(m); setTimeout(() => setToast(''), 6000); };
   useEffect(() => { api('auth/me').then((d) => setUser(d.user)).catch(() => setUser(null)); }, []);
   useEffect(() => { const t = setTimeout(() => setLoaded(true), 700); return () => clearTimeout(t); }, []);
   useEffect(() => {
-    const onF = () => setFavCount(getFavs().length), onC = () => setCmpCount(getCompare().length), onS = () => setShowTop(scrollY > 600);
+    const onF = () => setFavCount(getFavs().length), onC = () => setCmpCount(getCompare().length), onS = () => { setShowTop(scrollY > 600); scrollCacheRef.current[rawRouteRef.current] = scrollY; };
     addEventListener('fav-changed', onF); addEventListener('compare-changed', onC); addEventListener('scroll', onS);
     return () => { removeEventListener('fav-changed', onF); removeEventListener('compare-changed', onC); removeEventListener('scroll', onS); };
   }, []);
   useEffect(() => { setDrawer(false); }, [base]);
+  // Navigation behaviour (Next-like): hash links become real history paths, each
+  // route mounts fresh (keyed fragment below), new pages start at the top, and
+  // Back/Forward restores the previous scroll position.
+  useEffect(() => {
+    const onPop = () => { navTypeRef.current = 'pop'; };
+    const onHash = () => { navTypeRef.current = 'push'; };
+    addEventListener('popstate', onPop); addEventListener('hashchange', onHash);
+    return () => { removeEventListener('popstate', onPop); removeEventListener('hashchange', onHash); };
+  }, []);
+  useEffect(() => {
+    if (navTypeRef.current === 'pop') { const y = scrollCacheRef.current[rawRoute] || 0; requestAnimationFrame(() => scrollTo(0, y)); }
+    else scrollTo(0, 0);
+    navTypeRef.current = 'push';
+  }, [rawRoute]);
+  useEffect(() => {
+    const onClick = (e) => {
+      if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+      const a = e.target.closest && e.target.closest('a'); if (!a) return;
+      const href = a.getAttribute('href'); if (!href || !href.startsWith('#/')) return;
+      e.preventDefault();
+      const dest = href.slice(1);
+      if (dest === routeFromLocation()) { scrollTo({ top: 0, behavior: 'smooth' }); return; }
+      history.pushState(null, '', dest);
+      dispatchEvent(new PopStateEvent('popstate'));
+    };
+    document.addEventListener('click', onClick);
+    return () => document.removeEventListener('click', onClick);
+  }, []);
   const logout = async () => { await post('auth/logout'); setUser(null); go('/'); };
   const parts = base.split('/').filter(Boolean);
   const matched = ['/','/how','/services','/contact','/blog','/calculator','/dealers','/favorites','/compare','/sell','/login','/register','/buyer','/vendor','/inspector','/admin','/d2','/d3','/cars','/cars-list','/faq','/team','/pricing','/shop','/terms','/privacy','/refunds'].includes(base) || (parts[1] && ['blog','vehicle','dealer','service'].includes(parts[0]));
@@ -1765,7 +1794,7 @@ function App() {
     </aside></div>}
 
     {toast && <div className="toast">{toast}</div>}
-    {base === '/' && <Home notify={notify} init={init} />}
+    <React.Fragment key={rawRoute}>{base === '/' && <Home notify={notify} init={init} />}
     {base === '/how' && <AboutPage />}
     {base === '/services' && <ServicesPage />}
     {base === '/contact' && <ContactPage />}
@@ -1796,7 +1825,7 @@ function App() {
     {base === '/refunds' && <RefundPage />}
     {parts[0] === 'dealer' && parts[1] && <DealerSingle orgId={parts[1]} notify={notify} />}
     {parts[0] === 'service' && parts[1] && <ServiceSingle slug={parts[1]} />}
-    {!matched && <NotFoundPage />}
+    {!matched && <NotFoundPage />}</React.Fragment>
     {!portal && <SiteFooter notify={notify} />}
     {portal && <footer className="portal-foot">© {new Date().getFullYear()} {BRAND} — Client Portal</footer>}
     {cmpCount > 0 && base !== '/compare' && <div className="mx-compare-bar"><span>⇄ {cmpCount} car(s) selected</span><button className="btn small accent" onClick={() => go('/compare')}>Compare Now</button><button className="btn tiny secondary" onClick={() => { localStorage.setItem('da_compare', '[]'); dispatchEvent(new Event('compare-changed')); }}>Clear</button></div>}
