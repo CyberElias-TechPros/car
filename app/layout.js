@@ -20,4 +20,4 @@ export default function RootLayout({ children }) {
   );
 }
 
-export const viewport = { themeColor: '#17324D' };
+export const viewport = { width: 'device-width', initialScale: 1, viewportFit: 'cover', themeColor: '#17324D' };

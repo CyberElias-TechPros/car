@@ -485,3 +485,41 @@ h1,h2,h3,h4,h5,h6{font-weight:600}
 .notif-wrap{position:relative;display:inline-flex}
 .notif-pop{position:absolute;right:0;top:calc(100% + 10px);width:min(350px,92vw);z-index:80;text-align:left;padding:12px 14px;box-shadow:0 18px 40px rgba(10,25,40,.25)}
 .notif-pop p{margin:.35em 0}
+
+/* ===== mobile header responsiveness (2026-12-28) =====
+   Root causes of the stiff/unresponsive feel: (1) brand + 5 icon buttons
+   (~197px + ~180px) exceed a 360-390px row, so .topbar flex-wrap dropped the
+   icon row (incl. the burger) onto a second line; (2) icon buttons were
+   ~36px with no :active feedback and no touch-action:manipulation;
+   (3) the drawer had no animation/scroll-lock — the page scrolled beneath it;
+   (4) the preloader overlay swallowed taps for its first ~700ms. */
+.mx-icon-btn{min-width:44px;min-height:44px;display:inline-grid;place-items:center;line-height:1;touch-action:manipulation;transition:transform .12s ease,background-color .12s ease}
+.mx-icon-btn:active{transform:scale(.93);background:#d9e6f5}
+.mx-burger{display:none}
+.brand{touch-action:manipulation;min-height:44px}
+.brand:active{opacity:.7}
+.mx-drawer-x{touch-action:manipulation}
+.mx-drawer-x:active{transform:scale(.93)}
+.mx-preloader{pointer-events:none}
+.mx-drawer-wrap{animation:mxFadeIn .18s ease}
+.mx-drawer{animation:mxDrawerIn .22s cubic-bezier(.2,.8,.25,1);overscroll-behavior:contain}
+.mx-drawer>a{display:flex;align-items:center;min-height:44px;padding:.55rem .1rem}
+@keyframes mxFadeIn{from{opacity:0}to{opacity:1}}
+@keyframes mxDrawerIn{from{transform:translateX(28px)}to{transform:none}}
+@media(max-width:900px){
+  .mx-burger{display:inline-grid}
+  .topbar{padding:.4rem .7rem;gap:.5rem;padding-top:calc(.4rem + env(safe-area-inset-top,0px))}
+  .brand{font-size:1rem;gap:.5rem}
+  .brand small{font-size:.62rem}
+  .mx-nav-right{gap:.3rem}
+  .mx-searchbar input,.mx-searchbar .btn{min-height:44px}
+}
+@media(max-width:640px){
+  .mx-hide-mobile{display:none}
+  .brand small{display:none}
+  .logo-badge{width:38px;height:38px;font-size:1.1rem}
+}
+@media(max-width:360px){
+  .brand{font-size:.92rem}
+  .logo-badge{width:34px;height:34px}
+}

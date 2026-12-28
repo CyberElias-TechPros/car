@@ -834,11 +834,20 @@ function App() {
   useEffect(() => { api('auth/me').then((d) => setUser(d.user)).catch(() => setUser(null)); }, []);
   useEffect(() => { const t = setTimeout(() => setLoaded(true), 700); return () => clearTimeout(t); }, []);
   useEffect(() => {
-    const onF = () => setFavCount(getFavs().length), onC = () => setCmpCount(getCompare().length), onS = () => { setShowTop(scrollY > 600); scrollCacheRef.current[rawRouteRef.current] = scrollY; };
-    addEventListener('fav-changed', onF); addEventListener('compare-changed', onC); addEventListener('scroll', onS);
-    return () => { removeEventListener('fav-changed', onF); removeEventListener('compare-changed', onC); removeEventListener('scroll', onS); };
+    const onF = () => setFavCount(getFavs().length), onC = () => setCmpCount(getCompare().length);
+    let raf = 0;
+    const onS = () => { if (raf) return; raf = requestAnimationFrame(() => { raf = 0; scrollCacheRef.current[rawRouteRef.current] = scrollY; setShowTop(scrollY > 600); }); };
+    addEventListener('fav-changed', onF); addEventListener('compare-changed', onC); addEventListener('scroll', onS, { passive: true });
+    return () => { cancelAnimationFrame(raf); removeEventListener('fav-changed', onF); removeEventListener('compare-changed', onC); removeEventListener('scroll', onS); };
   }, []);
   useEffect(() => { setDrawer(false); }, [base]);
+  useEffect(() => {
+    if (!drawer) return;
+    const prev = document.body.style.overflow; document.body.style.overflow = 'hidden';
+    const onKey = (e) => { if (e.key === 'Escape') setDrawer(false); };
+    addEventListener('keydown', onKey);
+    return () => { document.body.style.overflow = prev; removeEventListener('keydown', onKey); };
+  }, [drawer]);
   // Navigation behaviour (Next-like): hash links become real history paths, each
   // route mounts fresh (keyed fragment below), new pages start at the top, and
   // Back/Forward restores the previous scroll position.
@@ -897,18 +906,18 @@ function App() {
         <a href="#/contact" className={base === '/contact' ? 'active' : ''}>Contact</a>
       </nav>
       <div className="mx-nav-right">
-        <button className="mx-icon-btn" aria-label="Search cars" onClick={() => setSearchOpen(!searchOpen)}>🔍</button>
-        <a className="mx-icon-btn" href="#/favorites" aria-label="My favourites">🤍{favCount > 0 && <sup>{favCount}</sup>}</a><NotifBell user={user} />
-        <a className="mx-icon-btn" href="#/compare" aria-label="Compare cars">⇄{cmpCount > 0 && <sup>{cmpCount}</sup>}</a>
+        <button className="mx-icon-btn" aria-label="Search cars" aria-expanded={searchOpen} aria-controls="mx-searchbar" onClick={() => setSearchOpen(!searchOpen)}>🔍</button>
+        <a className="mx-icon-btn mx-hide-mobile" href="#/favorites" aria-label="My favourites">🤍{favCount > 0 && <sup>{favCount}</sup>}</a><NotifBell user={user} />
+        <a className="mx-icon-btn mx-hide-mobile" href="#/compare" aria-label="Compare cars">⇄{cmpCount > 0 && <sup>{cmpCount}</sup>}</a>
         <a className="btn small accent mx-add-listing" href="#/sell">＋ Add Listing</a>
-        <button className="mx-icon-btn mx-burger" aria-label="Open menu" onClick={() => setDrawer(true)}>☰</button>
+        <button className="mx-icon-btn mx-burger" aria-label={drawer ? 'Close menu' : 'Open menu'} aria-expanded={drawer} aria-controls="mx-drawer" onClick={() => setDrawer(true)}>☰</button>
       </div>
-      {searchOpen && <form className="mx-searchbar" onSubmit={(e) => { e.preventDefault(); go('/?q=' + encodeURIComponent(kw)); setSearchOpen(false); }}>
+      {searchOpen && <form id="mx-searchbar" className="mx-searchbar" onSubmit={(e) => { e.preventDefault(); go('/?q=' + encodeURIComponent(kw)); setSearchOpen(false); }}>
         <input autoFocus placeholder="Search by make or model — e.g. Toyota Camry, Lexus…" value={kw} onChange={(e) => setKw(e.target.value)} />
         <button className="btn accent" type="submit">Search</button></form>}
     </header>
 
-    {drawer && <div className="mx-drawer-wrap" onClick={() => setDrawer(false)}><aside className="mx-drawer" role="dialog" aria-modal="true" aria-label="Menu" onClick={(e) => e.stopPropagation()}>
+    {drawer && <div className="mx-drawer-wrap" onClick={() => setDrawer(false)}><aside id="mx-drawer" className="mx-drawer" role="dialog" aria-modal="true" aria-label="Menu" onClick={(e) => e.stopPropagation()}>
       <button className="mx-drawer-x" autoFocus onClick={() => setDrawer(false)} aria-label="Close menu">✕</button>
       <div className="footer-brand" style={{ color: 'var(--navy)' }}><span className="logo-badge">D</span> {BRAND}</div>
       <h4>Explore</h4>
