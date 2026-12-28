@@ -41,6 +41,9 @@ const COOKIE = 'mm_session';
 // relaxed so the sales journey is frictionless. Strict behaviour = DEMO_MODE=0 (tests run strict).
 // Restore DEMO_MODE=0 before any real public/commercial deployment. See docs/PROTOTYPE_NOTES.md.
 export const DEMO_MODE = process.env.DEMO_MODE !== '0';
+const DEMO_BLOCKED = IS_PROD && DEMO_MODE && process.env.ALLOW_DEMO_IN_PROD !== '1';
+if (DEMO_BLOCKED) console.error('[fatal] DEMO_MODE is ON in production — API requests will be refused (health stays readable). Set DEMO_MODE=0 for strict gates, or ALLOW_DEMO_IN_PROD=1 to override consciously.');
+let __lastDigest = '';
 
 
 // ---------- helpers ----------
@@ -66,15 +69,18 @@ async function needUser(req, res, roles) {
   const u = await currentUser(req);
   if (!u) { err(res, 401, 'Sign in required'); return null; }
   if (roles && !roles.includes(u.role)) { err(res, 403, `Role ${u.role} cannot do this (needs ${roles.join('|')})`); return null; }
+  // Sliding renewal: extend a session that is within 2 days of expiry (once per token per boot is enough).
+  try { const tk = cookies(req)[COOKIE]; if (tk) { const th = hashToken(tk); const s = await q(`SELECT expires_at FROM sessions WHERE token_hash=?`, th); if (s && new Date(s.expires_at) - Date.now() < 2 * 86400000) { const exp = new Date(Date.now() + 7 * 86400000).toISOString(); await run(`UPDATE sessions SET expires_at=? WHERE token_hash=?`, exp, th); res.setHeader('Set-Cookie', `${COOKIE}=${tk}; HttpOnly; Path=/; Max-Age=${7 * 86400}; SameSite=Lax${IS_PROD ? '; Secure' : ''}`); } } } catch {}
   return u;
 }
 const pub = (u) => u && ({ id: u.id, email: u.email, phone: u.phone, role: u.role, display_name: u.display_name, email_verified: !!u.email_verified, verification_level: u.verification_level, phone_verified: !!u.phone_verified, totp_enabled: !!u.totp_enabled });
+const nairaToKobo = (v) => { const s = String(v ?? '').trim(); if (!/^\d+(\.\d{1,2})?$/.test(s)) return NaN; const [a, b = ''] = s.split('.'); return parseInt(a, 10) * 100 + parseInt((b + '00').slice(0, 2), 10); };
 async function notify(userId, title, bodyText, channel = 'in_app') {
   if (!userId) return;
   await run(`INSERT INTO notifications(id,user_id,channel,title,body,status,created_at) VALUES(?,?,?,?,?,?,?)`, uid('n_'), userId, channel, title, bodyText, 'queued', nowISO());
   // Automatic Web Push fan-out (fire-and-forget; no-op until VAPID keys are configured).
   if (channel === 'in_app' && process.env.VAPID_PUBLIC_KEY && process.env.VAPID_PRIVATE_KEY) {
-    (async () => { try { const subs = await qa(`SELECT * FROM push_subscriptions WHERE user_id=?`, userId); for (const s of subs) { const r = await sendWebPush({ endpoint: s.endpoint, keys: { p256dh: s.keys_p256dh, auth: s.keys_auth } }, { title, body: bodyText, url: '#/buyer' }); if (r.status === 404 || r.status === 410) await run(`DELETE FROM push_subscriptions WHERE id=?`, s.id); } } catch {} })();
+    (async () => { try { const ru = await q(`SELECT role FROM users WHERE id=?`, userId); const url = ru && ['dealer_owner', 'vendor_individual', 'dealer_staff'].includes(ru.role) ? '#/vendor' : ru && ru.role === 'inspector' ? '#/inspector' : ru && D.STAFF_ROLES.includes(ru.role) ? '#/admin' : '#/buyer'; const subs = await qa(`SELECT * FROM push_subscriptions WHERE user_id=?`, userId); for (const s of subs) { const r = await sendWebPush({ endpoint: s.endpoint, keys: { p256dh: s.keys_p256dh, auth: s.keys_auth } }, { title, body: bodyText, url }); if (r.status === 404 || r.status === 410) await run(`DELETE FROM push_subscriptions WHERE id=?`, s.id); } } catch {} })();
   }
 }
 async function publicVehicleProjection(v) {
@@ -175,7 +181,9 @@ function alertHook(event, detail = '') {
 }
 const rateMap = new Map();
 function rateLimited(key, max, windowMs) {
-  const now = Date.now(); const arr = (rateMap.get(key) || []).filter((x) => now - x < windowMs);
+  const now = Date.now();
+  if (rateMap.size > 2000) for (const [k, v] of rateMap) { if (!v.length || v[v.length - 1] < now - windowMs) rateMap.delete(k); }
+  const arr = (rateMap.get(key) || []).filter((x) => now - x < windowMs);
   if (arr.length >= max) { rateMap.set(key, arr); return true; }
   arr.push(now); rateMap.set(key, arr); return false;
 }
@@ -197,12 +205,13 @@ async function handleRequest(req, res) {
     }
     if (!path.startsWith('/api/v1/')) return err(res, 404, 'Not found');
     const route = path.slice('/api/v1/'.length);
+    if (DEMO_BLOCKED && route !== 'health') return err(res, 503, 'Demo mode is disabled in production. Deploy with DEMO_MODE=0 (strict) or set ALLOW_DEMO_IN_PROD=1 to override consciously.');
     const seg = route.split('/').filter(Boolean);
     const B = req.method === 'POST' ? await body(req).catch((e) => { throw Object.assign(new Error(e.message), { code: 413 }); }) : {};
     if (IS_PROD && req.method === 'POST' && req.headers.origin) { try { if (new URL(req.headers.origin).host !== req.headers.host) return err(res, 403, 'Cross-origin request blocked'); } catch { return err(res, 403, 'Cross-origin request blocked'); } }
 
     // ----- health / public -----
-    if (route === 'health') return json(res, 200, { ok: true, service: 'managed-vehicle-marketplace', env: IS_PROD ? 'production' : 'development', demo_mode: DEMO_MODE, time: nowISO(), uptime_s: 0, memory_mb: 0 });
+    if (route === 'health') return json(res, 200, { ok: true, service: 'managed-vehicle-marketplace', env: IS_PROD ? 'production' : 'development', demo_mode: DEMO_MODE, time: nowISO(), uptime_s: 0, memory_mb: 0, db_ok: !!await q(`SELECT 1 n`), providers: { paystack: !!process.env.PAYSTACK_SECRET_KEY, flutterwave: !!process.env.FLUTTERWAVE_SECRET_KEY, email: !!(process.env.RESEND_API_KEY || process.env.BREVO_API_KEY), sms: !!process.env.SMS_API_URL, whatsapp: !!process.env.WHATSAPP_TOKEN, vapid: !!process.env.VAPID_PUBLIC_KEY } });
     if (route === 'public/meta' && req.method === 'GET') {
       await freshPublished();
       return json(res, 200, {
@@ -250,6 +259,7 @@ async function handleRequest(req, res) {
       if (!verifyPaystackWebhook(req.rawBody || '', req.headers['x-paystack-signature'] || '')) return err(res, 401, 'Invalid Paystack signature');
       let evt; try { evt = JSON.parse(req.rawBody || '{}'); } catch { return err(res, 400, 'Invalid JSON'); }
       const data = evt.data || {};
+      { const __k = 'paystack:' + evt.event + ':' + (data.reference || data.subscription_code || ''); if (__k.endsWith(':') === false) { if (await q(`SELECT id FROM webhook_events WHERE event_key=?`, __k)) { await audit(null, 'webhook.duplicate_ignored', 'payment', __k, { provider: 'paystack' }, ip); return json(res, 200, { received: true, duplicate: true }); } await run(`INSERT INTO webhook_events(id,provider,event_key,created_at) VALUES(?,?,?,?)`, uid('wh_'), 'paystack', __k, nowISO()); } }
       if (evt.event === 'charge.success' && data.status === 'success') {
         const ref = String(data.reference || '');
         const pay = await q(`SELECT * FROM payment_intents WHERE id=?`, ref);
@@ -262,12 +272,18 @@ async function handleRequest(req, res) {
         if (vp) await run(`UPDATE vendor_profiles SET gateway_subscription_code=?, auto_renew=1, updated_at=? WHERE org_id=?`, data.subscription_code || '', nowISO(), vp.org_id);
         return json(res, 200, { received: true, subscription_linked: !!vp });
       }
+      if (evt.event === 'subscription.disable' || evt.event === 'subscription.not_renew') {
+        const vp = await q(`SELECT org_id, user_id FROM vendor_profiles WHERE gateway_subscription_code=?`, data.subscription_code || '');
+        if (vp) { await run(`UPDATE vendor_profiles SET auto_renew=0, updated_at=? WHERE org_id=?`, nowISO(), vp.org_id); await notify(vp.user_id, 'Auto-renew stopped', 'Your dealer-plan auto-renew was stopped by the gateway (subscription disabled or not renewing). Renew manually in the vendor portal to avoid interruption.'); await audit(null, 'plan.auto_renew_stopped', 'vendor', vp.org_id, { provider: 'paystack' }, ip); }
+        return json(res, 200, { received: true });
+      }
       return json(res, 200, { received: true });
     }
     if (route === 'webhooks/flutterwave' && req.method === 'POST') {
       if (!process.env.FLUTTERWAVE_SECRET_KEY) return err(res, 503, 'Flutterwave not configured');
       if (!verifyFlutterwaveWebhook(req.headers['verif-hash'] || '')) return err(res, 401, 'Invalid Flutterwave signature');
       const data = B.data || {};
+      { const __k = 'flutterwave:' + (B.event || 'event') + ':' + (data.tx_ref || data.id || ''); if (__k.endsWith(':') === false) { if (await q(`SELECT id FROM webhook_events WHERE event_key=?`, __k)) { await audit(null, 'webhook.duplicate_ignored', 'payment', __k, { provider: 'flutterwave' }, ip); return json(res, 200, { received: true, duplicate: true }); } await run(`INSERT INTO webhook_events(id,provider,event_key,created_at) VALUES(?,?,?,?)`, uid('wh_'), 'flutterwave', __k, nowISO()); } }
       if (data.status === 'successful' || data.status === 'success') {
         const ref = String(data.tx_ref || '');
         const pay = await q(`SELECT * FROM payment_intents WHERE id=?`, ref);
@@ -320,6 +336,7 @@ async function handleRequest(req, res) {
       const id = uid('u_');
       await run(`INSERT INTO users(id,email,phone,password_hash,salt,role,display_name,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?)`,
         id, email, B.phone || '', hash, salt, role, B.display_name || '', nowISO(), nowISO());
+      try { await run(`UPDATE leads SET user_id=? WHERE lower(email)=?`, id, email); await run(`UPDATE finance_applications SET user_id=? WHERE lower(email)=? AND user_id IS NULL`, id, email); } catch {}
       if (role !== 'buyer') {
         const orgId = uid('org_');
         await run(`INSERT INTO organisations(id,type,name,status,created_at,updated_at) VALUES(?,?,?,?,?,?)`, orgId, role === 'dealer_owner' ? 'dealer' : 'individual', B.display_name || email, 'draft', nowISO(), nowISO());
@@ -331,7 +348,7 @@ async function handleRequest(req, res) {
       return json(res, 201, { user: pub(await q(`SELECT * FROM users WHERE id=?`, id)) });
     }
     if (route === 'auth/login' && req.method === 'POST') {
-      if (rateLimited('login:' + ip, +(process.env.RATE_LOGIN_MAX || 15), 600000)) return err(res, 429, 'Too many sign-in attempts — please wait a few minutes');
+      if (rateLimited('login:' + ip, +(process.env.RATE_LOGIN_MAX || 15), 600000) || rateLimited('login:' + String(B.email || '').toLowerCase(), 10, 600000)) return err(res, 429, 'Too many sign-in attempts — please wait a few minutes');
       const u = await q(`SELECT * FROM users WHERE email=?`, String(B.email || '').toLowerCase().trim());
       if (!u || u.status !== 'active' || !verifyPassword(B.password || '', u.salt, u.password_hash)) return err(res, 401, 'Invalid email or password');
       if (u.totp_enabled && D.STAFF_ROLES.includes(u.role)) {
@@ -404,6 +421,23 @@ async function handleRequest(req, res) {
       await audit(u.id, 'auth.password_reset', 'user', u.id, {}, ip);
       return json(res, 200, { ok: true, message: 'Password updated — sign in with your new password.' });
     }
+    if (route === 'auth/sessions/revoke-others' && req.method === 'POST') {
+      const u = await needUser(req, res); if (!u) return;
+      const cur = hashToken(cookies(req)[COOKIE] || '');
+      await run(`DELETE FROM sessions WHERE user_id=? AND token_hash<>?`, u.id, cur);
+      await audit(u.id, 'auth.sessions_revoked_others', 'user', u.id, {}, ip);
+      return json(res, 200, { ok: true, message: 'Signed out on all other devices.' });
+    }
+    if (route === 'auth/password/change' && req.method === 'POST') {
+      const u = await needUser(req, res); if (!u) return;
+      if (!verifyPassword(B.current_password || '', u.salt, u.password_hash)) return err(res, 401, 'Current password is wrong');
+      const pw = String(B.new_password || ''); if (pw.length < 10 || !/[A-Z]/.test(pw) || !/[a-z]/.test(pw) || !/[0-9]/.test(pw)) return err(res, 422, 'Password needs 10+ chars with upper, lower and a digit');
+      const { salt, hash } = hashPassword(pw);
+      await run(`UPDATE users SET password_hash=?, salt=?, updated_at=? WHERE id=?`, hash, salt, nowISO(), u.id);
+      await run(`DELETE FROM sessions WHERE user_id=? AND token_hash<>?`, u.id, hashToken(cookies(req)[COOKIE] || ''));
+      await audit(u.id, 'auth.password_changed', 'user', u.id, {}, ip);
+      return json(res, 200, { ok: true, message: 'Password changed. Other devices have been signed out.' });
+    }
     if (route === 'auth/otp/phone/request' && req.method === 'POST') {
       const u = await needUser(req, res); if (!u) return;
       if (rateLimited('phoneotp:' + ip, 5, 600000)) return err(res, 429, 'Too many code requests — please wait a few minutes');
@@ -445,6 +479,8 @@ async function handleRequest(req, res) {
       if (!m) return err(res, 422, 'Expected data_url image (client compresses first)');
       if (!['image/jpeg', 'image/png', 'image/webp'].includes(m[1])) return err(res, 422, 'Only JPEG/PNG/WebP images accepted');
       const buf = Buffer.from(m[2], 'base64');
+      const __sigOk = (m[1] === 'image/jpeg' && buf[0] === 0xFF && buf[1] === 0xD8 && buf[2] === 0xFF) || (m[1] === 'image/png' && buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4E && buf[3] === 0x47) || (m[1] === 'image/webp' && buf.toString('ascii', 0, 4) === 'RIFF' && buf.toString('ascii', 8, 12) === 'WEBP');
+      if (!__sigOk) return err(res, 422, 'Image content does not match its declared type — please re-upload the original photo');
       if (buf.length > 4 * 1024 * 1024) return err(res, 413, 'Image >4MB after compression');
       const kind = B.kind === 'document' ? 'document' : 'photo';
       const visibility = B.visibility === 'public' && kind === 'photo' ? 'public' : 'private';
@@ -460,7 +496,8 @@ async function handleRequest(req, res) {
       const m = await q(`SELECT * FROM vehicle_media WHERE id=?`, seg[1]); if (!m || !m.file_path) return err(res, 404, 'Media not found');
       const staff = D.STAFF_ROLES.includes(u.role);
       const ownVehicle = m.vehicle_id && await q(`SELECT v.id FROM vehicles v JOIN vendor_profiles vp ON vp.org_id=v.vendor_org_id WHERE v.id=? AND vp.user_id=?`, m.vehicle_id, u.id);
-      if (!staff && !ownVehicle) { await audit(u.id, 'media.private_access_denied', 'media', m.id, {}, ip); return err(res, 403, 'Private media is staff/owner only'); }
+      const isDealBuyer = !staff && !ownVehicle && m.vehicle_id && await q(`SELECT d.id FROM deals d WHERE d.vehicle_id=? AND d.buyer_id=?`, m.vehicle_id, u.id);
+      if (!staff && !ownVehicle && !isDealBuyer) { await audit(u.id, 'media.private_access_denied', 'media', m.id, {}, ip); return err(res, 403, 'Private media is staff/owner only'); }
       await audit(u.id, 'media.private_access', 'media', m.id, {}, ip);
       res.writeHead(200, { 'Content-Type': m.mime || 'image/jpeg', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
       return res.end(await getFile(m.file_path));
@@ -469,8 +506,12 @@ async function handleRequest(req, res) {
     if (route === 'notifications/mine' && req.method === 'GET') {
       const u = await needUser(req, res); if (!u) return;
       const list = await qa(`SELECT * FROM notifications WHERE user_id=? ORDER BY created_at DESC LIMIT 50`, u.id);
-      await run(`UPDATE notifications SET status='sent',sent_at=? WHERE user_id=? AND status='queued'`, nowISO(), u.id);
       return json(res, 200, { notifications: list });
+    }
+    if (route === 'notifications/read' && req.method === 'POST') {
+      const u = await needUser(req, res); if (!u) return;
+      await run(`UPDATE notifications SET status='sent',sent_at=? WHERE user_id=? AND status='queued'`, nowISO(), u.id);
+      return json(res, 200, { ok: true });
     }
     // ----- buyer -----
     if (route === 'buyer/kyc/nin' && req.method === 'POST') {
@@ -581,6 +622,31 @@ async function handleRequest(req, res) {
       for (const o of ops) await notify(o.id, `New ${B.type || 'enquiry'} ${code}`, `${v.make} ${v.model} — reconfirm availability with vendor.`);
       return json(res, 201, { deal_id: id, code, status: 'new_enquiry' });
     }
+    if (seg[0] === 'deals' && seg[1] && seg[2] === 'documents' && req.method === 'GET') {
+      const u = await needUser(req, res); if (!u) return;
+      const d = await q(`SELECT * FROM deals WHERE id=?`, seg[1]); if (!d) return err(res, 404, 'Deal not found');
+      const isParty = d.buyer_id === u.id || d.assigned_staff_id === u.id || D.STAFF_ROLES.includes(u.role) || (await vpFor(u.id) && (await vpFor(u.id)).org_id === d.vendor_org_id);
+      if (!isParty) return err(res, 403, 'Not a participant in this deal');
+      const documents = await qa(`SELECT id,kind,label,created_at FROM vehicle_media WHERE vehicle_id=? AND kind='document' ORDER BY created_at`, d.vehicle_id);
+      const handover = await q(`SELECT * FROM handover_records WHERE deal_id=? ORDER BY created_at DESC LIMIT 1`, d.id);
+      return json(res, 200, { documents, handover });
+    }
+    if (seg[0] === 'deals' && seg[1] && seg[2] === 'viewing-requests' && req.method === 'POST') {
+      const u = await needUser(req, res); if (!u) return;
+      const d = await q(`SELECT * FROM deals WHERE id=?`, seg[1]); if (!d) return err(res, 404, 'Deal not found');
+      if (d.buyer_id !== u.id) return err(res, 403, 'Only the buyer on this deal can request a viewing');
+      if (rateLimited('viewreq:' + u.id, 10, 600000)) return err(res, 429, 'Too many requests — please wait a few minutes');
+      const id = uid('vw_');
+      await run(`INSERT INTO viewings(id,deal_id,scheduled_at,location_text,status,created_at,updated_at) VALUES(?,?,?,?,?,?,?)`, id, d.id, String(B.preferred_at || 'To be confirmed').slice(0, 30), String(B.location_text || '').slice(0, 200), 'requested', nowISO(), nowISO());
+      for (const o of await qa(`SELECT id FROM users WHERE role IN ('operations','super_admin') AND status='active'`)) await notify(o.id, 'Viewing requested', `Buyer requested a viewing for deal ${d.code}${B.preferred_at ? ' — preferred ' + B.preferred_at : ''}.`);
+      await audit(u.id, 'deal.viewing_requested', 'deal', d.id, {}, ip);
+      return json(res, 201, { ok: true, viewing_id: id });
+    }
+    if (seg[0] === 'public' && seg[1] === 'dealers' && seg[2] && req.method === 'GET') {
+      const agg = await q(`SELECT COUNT(*) reviews, ROUND(AVG(r.rating), 1) avg_rating FROM reviews r JOIN vehicles v ON v.id=r.vehicle_id WHERE v.vendor_org_id=? AND r.status='approved'`, seg[2]);
+      const listings = (await q(`SELECT COUNT(*) n FROM vehicles WHERE vendor_org_id=? AND status='published'`, seg[2])).n;
+      return json(res, 200, { org_id: seg[2], reviews: agg.reviews || 0, avg_rating: agg.avg_rating ? +agg.avg_rating : null, listings });
+    }
     if (seg[0] === 'deals' && seg[1] && req.method === 'GET') {
       const u = await needUser(req, res); if (!u) return;
       const d = await q(`SELECT * FROM deals WHERE id=?`, seg[1]); if (!d) return err(res, 404, 'Deal not found');
@@ -602,7 +668,7 @@ async function handleRequest(req, res) {
       const u = await needUser(req, res); if (!u) return;
       if (u.role === 'buyer' && u.verification_level < 1 && !DEMO_MODE) return err(res, 403, 'Level 1 verification required for offers');
       const d = await q(`SELECT * FROM deals WHERE id=?`, seg[1]); if (!d) return err(res, 404, 'Deal not found');
-      const amount = Math.round(+B.amount_naira * 100);
+      const amount = nairaToKobo(B.amount_naira);
       if (!amount || amount <= 0) return err(res, 422, 'Offer amount required');
       const id = uid('off_');
       await run(`INSERT INTO offers(id,deal_id,author_id,author_role,kind,amount_kobo,expiry,conditions,status,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)`,
@@ -651,7 +717,10 @@ async function handleRequest(req, res) {
            ON CONFLICT(org_id,email) DO UPDATE SET user_id=excluded.user_id,status='active'`,
         uid('mem_'), vp.org_id, member.id, email, B.role_in_org || 'staff', 'active', nowISO());
       await audit(u.id, 'vendor.team_invite', 'vendor', vp.id, { email }, ip);
-      return json(res, 201, { ok: true, member_email: email, note: 'Staff account created/invited. They sign in with the password set by admin reset flow.' });
+      const __rcode = String(Math.floor(100000 + Math.random() * 900000));
+      await run(`INSERT INTO otps(id,email,code_hash,purpose,expires_at,created_at) VALUES(?,?,?,?,?,?)`, uid('otp_'), email, sha256(__rcode), 'password_reset', new Date(Date.now() + 86400000).toISOString(), nowISO());
+      await sendEmail({ to: email, subject: 'Your Delgra Autos dealer-portal invitation', text: `You were added to a dealer team on Delgra Autos (${email}). Set your password with this code (valid 24 hours): ${__rcode} — open the sign-in page, choose "Forgot password?", enter the code, then sign in and complete your profile. If you did not expect this, ignore this email.` });
+      return json(res, 201, { ok: true, member_email: email, dev_code: IS_PROD ? undefined : __rcode, note: 'Invitation sent — the new member receives a password-reset code by email to set their password.' });
     }
     if (route === 'vendor/vehicles' && req.method === 'POST') {
       const u = await needUser(req, res); if (!u) return;
@@ -685,6 +754,7 @@ async function handleRequest(req, res) {
         val('make', v.make), val('model', v.model), val('year', v.year, 1), val('trim', v.trim), val('vin', v.vin), val('engine_no', v.engine_no), val('engine_size', v.engine_size), val('body_type', v.body_type), val('seating', v.seating, 1), val('drivetrain', v.drivetrain), val('fuel', v.fuel), val('transmission', v.transmission), val('mileage', v.mileage, 1), val('mileage_source', v.mileage_source), val('usage_category', v.usage_category), val('origin', v.origin), val('known_owners', v.known_owners), val('service_history', v.service_history), val('accident_history', v.accident_history), val('repainting', v.repainting), val('repairs', v.repairs), val('known_faults', v.known_faults),
         B.spare_key === undefined ? v.spare_key : (B.spare_key ? 1 : 0), val('state', v.state), val('city', v.city), val('lga', v.lga), val('inspection_location', v.inspection_location), price,
         B.negotiable === undefined ? v.negotiable : (B.negotiable === false ? 0 : 1), B.min_payout_naira === undefined ? v.min_payout_kobo : (B.min_payout_naira ? Math.round(+B.min_payout_naira * 100) : null), val('description_public', v.description_public), nowISO(), v.id);
+      if (price < v.asking_price_kobo) { for (const s of await qa(`SELECT user_id FROM saved_vehicles WHERE vehicle_id=?`, v.id)) if (s.user_id !== u.id) await notify(s.user_id, 'Price drop on a saved car', `The ${v.year} ${v.make} ${v.model} you saved dropped to ₦${Math.round(price / 100).toLocaleString('en-NG')}.`); }
       await audit(u.id, 'vehicle.updated_draft', 'vehicle', v.id, {}, ip);
       return json(res, 200, { ok: true, vehicle_id: v.id });
     }
@@ -988,7 +1058,7 @@ async function handleRequest(req, res) {
     if (seg[0] === 'admin' && seg[1] === 'payments' && seg[2] && seg[3] === 'refund' && req.method === 'POST') {
       const u = await needUser(req, res, ['finance','super_admin']); if (!u) return;
       const p = await q(`SELECT * FROM payment_intents WHERE id=?`, seg[2]); if (!p) return err(res, 404, 'Payment not found');
-      const amt = B.amount_naira ? Math.round(+B.amount_naira * 100) : p.amount_kobo;
+      const amt = B.amount_naira ? nairaToKobo(B.amount_naira) : p.amount_kobo;
       if (!amt || amt > p.amount_kobo) return err(res, 422, 'Refund amount must be >0 and no more than the payment');
       const caseId = uid('case_');
       await run(`INSERT INTO support_cases(id,deal_id,type,status,owner_id,severity,summary,evidence_note,approved_by,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)`,
@@ -1031,7 +1101,7 @@ async function handleRequest(req, res) {
     }
     if (route === 'admin/finance/ledger' && req.method === 'POST') {
       const u = await needUser(req, res, ['finance','super_admin']); if (!u) return;
-      const amt = Math.round(+B.amount_naira * 100);
+      const amt = nairaToKobo(B.amount_naira);
       if (!B.account || !amt) return err(res, 422, 'account and amount_naira required (signed)');
       await run(`INSERT INTO ledger_entries(id,deal_id,account,amount_kobo,memo,created_by,period,created_at) VALUES(?,?,?,?,?,?,?,?)`, uid('led_'), B.deal_id || null, B.account, B.direction === 'out' ? -Math.abs(amt) : amt, B.memo || '', u.id, B.period || '', nowISO());
       await audit(u.id, 'finance.ledger_entry', 'ledger', B.deal_id || '', { account: B.account, amount_kobo: amt }, ip);
@@ -1120,6 +1190,62 @@ async function handleRequest(req, res) {
       const vp = await vpFor(u.id); if (!vp) return json(res, 200, { deals: [] });
       return json(res, 200, { deals: await qa(`SELECT d.id,d.code,d.type,d.status,d.delivery_status,d.delivery_note,d.created_at,v.make,v.model,v.year FROM deals d JOIN vehicles v ON v.id=d.vehicle_id WHERE d.vendor_org_id=? ORDER BY d.created_at DESC LIMIT 50`, vp.org_id) });
     }
+    // ----- audit-pass additions: bank changes, inspection bookings, analytics, system, sold prices -----
+    if (route === 'vendor/bank-change' && req.method === 'POST') {
+      const u = await needUser(req, res, ['dealer_owner', 'vendor_individual', 'dealer_staff']); if (!u) return;
+      const vp = await vpFor(u.id); if (!vp) return err(res, 404, 'Dealer profile not found');
+      const acct = String(B.account_number || '').replace(/\s/g, ''); if (!B.bank_name || acct.length < 6) return err(res, 422, 'Bank name and a valid account number required');
+      if (await q(`SELECT id FROM bank_change_requests WHERE org_id=? AND status='pending'`, vp.org_id)) return err(res, 409, 'A bank change is already pending approval');
+      const id = uid('bcr_');
+      await run(`INSERT INTO bank_change_requests(id,org_id,requested_by,bank_name,account_last4,status,created_at) VALUES(?,?,?,?,?,?,?)`, id, vp.org_id, u.id, String(B.bank_name).slice(0, 80), acct.slice(-4), 'pending', nowISO());
+      await audit(u.id, 'vendor.bank_change_requested', 'vendor', vp.id, { last4: acct.slice(-4) }, ip);
+      for (const o of await qa(`SELECT id FROM users WHERE role IN ('finance','super_admin') AND status='active'`)) await notify(o.id, 'Bank change requested', `${vp.legal_name || 'A dealer'} requested a settlement bank change (•••${acct.slice(-4)}). Review in Admin → Overview.`);
+      return json(res, 201, { ok: true, request_id: id });
+    }
+    if (route === 'admin/bank-changes' && req.method === 'GET') {
+      const u = await needUser(req, res, ['finance', 'super_admin']); if (!u) return;
+      return json(res, 200, { requests: await qa(`SELECT bcr.*, vp.legal_name FROM bank_change_requests bcr LEFT JOIN vendor_profiles vp ON vp.org_id=bcr.org_id ORDER BY bcr.created_at DESC LIMIT 50`) });
+    }
+    if (seg[0] === 'admin' && seg[1] === 'bank-changes' && seg[2] && seg[3] === 'decision' && req.method === 'POST') {
+      const u = await needUser(req, res, ['finance', 'super_admin']); if (!u) return;
+      const r = await q(`SELECT * FROM bank_change_requests WHERE id=?`, seg[2]); if (!r) return err(res, 404, 'Request not found');
+      if (r.status !== 'pending') return err(res, 422, 'Already decided');
+      const approve = B.decision === 'approve';
+      await run(`UPDATE bank_change_requests SET status=?, decided_by=?, decided_at=? WHERE id=?`, approve ? 'approved' : 'rejected', u.id, nowISO(), r.id);
+      if (approve) { await run(`UPDATE vendor_profiles SET bank_name=?, account_last4=?, bank_verified=0, updated_at=? WHERE org_id=?`, r.bank_name, r.account_last4, nowISO(), r.org_id); const vp = await q(`SELECT user_id FROM vendor_profiles WHERE org_id=?`, r.org_id); if (vp) await notify(vp.user_id, 'Bank details updated', `Your settlement bank is now ${r.bank_name} ••••${r.account_last4}. Our team will verify ownership before the next settlement.`); }
+      await audit(u.id, 'admin.bank_change_' + (approve ? 'approved' : 'rejected'), 'bank_change', r.id, {}, ip);
+      return json(res, 200, { ok: true, status: approve ? 'approved' : 'rejected' });
+    }
+    if (route === 'public/inspection-bookings' && req.method === 'POST') {
+      if (rateLimited('inspbook:' + ip, 10, 60000)) return err(res, 429, 'Too many requests — please slow down');
+      if (!B.name || !B.phone) return err(res, 422, 'Name and phone required');
+      const id = uid('ibk_');
+      await run(`INSERT INTO inspection_bookings(id,name,phone,email,city,vehicle_text,preferred_date,status,created_at) VALUES(?,?,?,?,?,?,?,?,?)`, id, String(B.name).slice(0, 120), String(B.phone).slice(0, 30), String(B.email || '').slice(0, 120), String(B.city || 'Port Harcourt').slice(0, 60), String(B.vehicle_text || '').slice(0, 200), String(B.preferred_date || '').slice(0, 20), 'new', nowISO());
+      for (const o of await qa(`SELECT id FROM users WHERE role IN ('operations','super_admin','listing_manager') AND status='active'`)) await notify(o.id, 'New inspection booking', `${B.name} (${B.phone}) wants their ${B.vehicle_text || 'vehicle'} inspected${B.preferred_date ? ' on ' + B.preferred_date : ''}.`);
+      await audit(null, 'inspection_booking.created', 'booking', id, {}, ip);
+      return json(res, 201, { ok: true, ref: id, message: 'Booking received — our team will call you to confirm the inspection.' });
+    }
+    if (route === 'admin/inspection-bookings' && req.method === 'GET') {
+      const u = await needUser(req, res, ['operations', 'super_admin', 'listing_manager']); if (!u) return;
+      return json(res, 200, { bookings: await qa(`SELECT * FROM inspection_bookings ORDER BY created_at DESC LIMIT 50`) });
+    }
+    if (route === 'admin/system' && req.method === 'GET') {
+      const u = await needUser(req, res, ['super_admin', 'operations', 'finance']); if (!u) return;
+      let backups = { count: 0, latest: null };
+      try { const fs = await import('node:fs'); const pth = await import('node:path'); const dir = pth.join(DATA_DIR, '..', 'backups'); const names = fs.readdirSync(dir).sort(); backups = { count: names.length, latest: names[names.length - 1] || null }; } catch {}
+      return json(res, 200, { ok: true, uptime_s: 0, memory_mb: 0, db: { users: (await q(`SELECT COUNT(*) n FROM users`)).n, vehicles: (await q(`SELECT COUNT(*) n FROM vehicles`)).n, deals: (await q(`SELECT COUNT(*) n FROM deals`)).n, pending_reviews: (await q(`SELECT COUNT(*) n FROM reviews WHERE status='pending'`)).n, new_finance_applications: (await q(`SELECT COUNT(*) n FROM finance_applications WHERE status='new'`)).n, new_bookings: (await q(`SELECT COUNT(*) n FROM inspection_bookings WHERE status='new'`)).n }, backups, providers: { paystack: !!process.env.PAYSTACK_SECRET_KEY, flutterwave: !!process.env.FLUTTERWAVE_SECRET_KEY, email: !!(process.env.RESEND_API_KEY || process.env.BREVO_API_KEY), sms: !!process.env.SMS_API_URL, whatsapp: !!process.env.WHATSAPP_TOKEN, vapid: !!process.env.VAPID_PUBLIC_KEY }, demo_mode: DEMO_MODE });
+    }
+    if (route === 'vendor/analytics' && req.method === 'GET') {
+      const u = await needUser(req, res, ['dealer_owner', 'vendor_individual', 'dealer_staff']); if (!u) return;
+      const vp = await vpFor(u.id); if (!vp) return json(res, 200, { vehicles: [], totals: { enquiries: 0, saves: 0, published: 0 } });
+      const vehicles = await qa(`SELECT v.id, v.make, v.model, v.year, v.status, v.asking_price_kobo, (SELECT COUNT(*) FROM deals d WHERE d.vehicle_id=v.id) enquiries, (SELECT COUNT(*) FROM saved_vehicles s WHERE s.vehicle_id=v.id) saves FROM vehicles v WHERE v.vendor_org_id=? ORDER BY enquiries DESC LIMIT 50`, vp.org_id);
+      return json(res, 200, { vehicles, totals: { enquiries: vehicles.reduce((a, v) => a + v.enquiries, 0), saves: vehicles.reduce((a, v) => a + v.saves, 0), published: vehicles.filter((v) => v.status === 'published').length } });
+    }
+    if (route === 'public/sold-prices' && req.method === 'GET') {
+      const make = P.get('make') || ''; const model = P.get('model') || '';
+      const rows = await qa(`SELECT v.make, v.model, COUNT(*) sales, MIN(ca.buyer_price_kobo) min_kobo, MAX(ca.buyer_price_kobo) max_kobo, CAST(AVG(ca.buyer_price_kobo) AS INTEGER) avg_kobo FROM deals d JOIN vehicles v ON v.id=d.vehicle_id JOIN commercial_agreements ca ON ca.deal_id=d.id WHERE d.status='completed' AND ca.status='locked' AND (?='' OR v.make=?) AND (?='' OR v.model=?) GROUP BY v.make, v.model ORDER BY sales DESC LIMIT 30`, make, make, model, model);
+      return json(res, 200, { sold_prices: rows });
+    }
     if (route === 'admin/reviews' && req.method === 'GET') {
       const u = await needUser(req, res, ['operations', 'super_admin']); if (!u) return;
       return json(res, 200, { reviews: await qa(`SELECT r.*,u.display_name,u.email FROM reviews r JOIN users u ON u.id=r.user_id ORDER BY r.created_at DESC LIMIT 100`) });
@@ -1184,6 +1310,15 @@ async function handleRequest(req, res) {
       const u = await needUser(req, res, ['super_admin','auditor']); if (!u) return;
       return json(res, 200, { users: await qa(`SELECT id,email,phone,role,status,display_name,email_verified,verification_level,totp_enabled,created_at FROM users ORDER BY created_at DESC`) });
     }
+    if (seg[0] === 'admin' && seg[1] === 'users' && seg[2] && seg[3] === 'reset-password' && req.method === 'POST') {
+      const u = await needUser(req, res, ['super_admin']); if (!u) return;
+      const target = await q(`SELECT * FROM users WHERE id=?`, seg[2]); if (!target) return err(res, 404, 'User not found');
+      const code = String(Math.floor(100000 + Math.random() * 900000));
+      await run(`INSERT INTO otps(id,email,code_hash,purpose,expires_at,created_at) VALUES(?,?,?,?,?,?)`, uid('otp_'), target.email, sha256(code), 'password_reset', new Date(Date.now() + 3600000).toISOString(), nowISO());
+      await sendEmail({ to: target.email, subject: 'Your password reset code', text: `An administrator requested a password reset for your Delgra Autos account. Your code is ${code} (valid 1 hour). If you did not ask for this, ignore this email — your password is unchanged.` });
+      await audit(u.id, 'admin.password_reset_issued', 'user', target.id, {}, ip);
+      return json(res, 200, { sent: true, dev_code: IS_PROD ? undefined : code });
+    }
     if (seg[0] === 'admin' && seg[1] === 'users' && seg[2] && req.method === 'POST') {
       const u = await needUser(req, res, ['super_admin']); if (!u) return;
       if (seg[2] === u.id) return err(res, 422, 'Cannot change your own role/status (separation of duties)');
@@ -1219,7 +1354,8 @@ async function handleRequest(req, res) {
       const u = await needUser(req, res, ['finance','super_admin','auditor']); if (!u) return;
       await audit(u.id, 'export.deals_csv', 'export', '', {}, ip);
       const rows = await qa(`SELECT d.code,d.status,d.type,d.created_at,v.make,v.model FROM deals d JOIN vehicles v ON v.id=d.vehicle_id ORDER BY d.created_at DESC`);
-      const csv = 'code,status,type,created_at,make,model\n' + rows.map((r) => [r.code, r.status, r.type, r.created_at, r.make, r.model].join(',')).join('\n');
+      const __csvCell = (v) => { const s = String(v ?? ''); const safe = (/^[=+\-@\t\r]/.test(s) ? "'" + s : s).split('"').join('""'); return '"' + safe + '"'; };
+      const csv = 'code,status,type,created_at,make,model\n' + rows.map((r) => [r.code, r.status, r.type, r.created_at, r.make, r.model].map(__csvCell).join(',')).join('\n');
       res.writeHead(200, { 'Content-Type': 'text/csv', 'Content-Disposition': 'attachment; filename=deals-export.csv' });
       return res.end(csv);
     }
@@ -1242,7 +1378,10 @@ async function handleRequest(req, res) {
       const expiring = await qa(`SELECT vp.org_id, vp.plan, vp.plan_expires_at, vp.auto_renew, u.id vendor_user FROM vendor_profiles vp JOIN users u ON u.id=vp.user_id WHERE vp.plan_expires_at IS NOT NULL AND vp.plan_expires_at <= datetime('now','+3 days') AND vp.plan_expires_at >= datetime('now','-1 days') AND vp.plan != 'launch'`);
       for (const vp of expiring) { await notify(vp.vendor_user, 'Dealer plan expiring soon', `Your ${vp.plan} plan expires ${vp.plan_expires_at}. ${vp.auto_renew ? 'Auto-renew is on — your gateway will rebill automatically.' : 'Renew in the vendor portal to keep publishing without interruption.'}`); planNotices++; if (vp.auto_renew) await run(`UPDATE vendor_profiles SET next_billing_at=? WHERE org_id=?`, vp.plan_expires_at, vp.org_id); }
       if (B.backup) { try { await runBackup(); backups = 1; } catch (e) { alertHook('backup_failed', String(e.message || e)); } }
-      return json(res, 200, { ok: true, reminded, planNotices, backups, at: nowISO(), note: 'Runs freshPublished(): stale listings auto-hide. Schedule daily via cron/Cloudflare Cron (free tier limits in docs).' });
+      let digestSent = 0, serviceReminders = 0;
+      if (B.digest || B.backup) { const today = nowISO().slice(0, 10); if (__lastDigest !== today) { __lastDigest = today; const fresh = await qa(`SELECT * FROM vehicles WHERE status='published' AND created_at >= datetime('now','-7 days') ORDER BY created_at DESC LIMIT 10`); if (fresh.length) { const text = 'New inspected arrivals on Delgra Autos:\n' + fresh.map((v2) => `${v2.year} ${v2.make} ${v2.model} — ${v2.city}`).join('\n') + '\n\nBrowse cars: /cars'; for (const s of await qa(`SELECT email FROM subscribers`)) { await sendEmail({ to: s.email, subject: 'New inspected cars on Delgra Autos', text }); digestSent++; } } } }
+      for (const d of await qa(`SELECT d.id, d.buyer_id, v.make, v.model FROM deals d JOIN vehicles v ON v.id=d.vehicle_id WHERE d.status='completed' AND d.updated_at <= datetime('now','-170 days') AND d.updated_at >= datetime('now','-200 days')`)) { if (!await q(`SELECT id FROM notifications WHERE user_id=? AND title='Service reminder' AND created_at >= datetime('now','-30 days')`, d.buyer_id)) { await notify(d.buyer_id, 'Service reminder', `Your ${d.make} ${d.model} was handed over about 6 months ago — time to book a service and inspection.`); serviceReminders++; } }
+      return json(res, 200, { ok: true, reminded, planNotices, backups, digestSent, serviceReminders, at: nowISO(), note: 'Runs freshPublished(): stale listings auto-hide. Schedule daily via cron/Cloudflare Cron (free tier limits in docs).' });
     }
 
     return err(res, 404, 'Route not found: ' + route);

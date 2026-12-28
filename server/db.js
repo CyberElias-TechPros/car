@@ -26,6 +26,7 @@ const extraCols = {
   vehicles: { featured: 'INTEGER DEFAULT 0' },
   users: { phone_verified: 'INTEGER DEFAULT 0' },
   verifications: { nin_hash: "TEXT DEFAULT ''", nin_last4: "TEXT DEFAULT ''" },
+  leads: { user_id: 'TEXT' },
   deals: { delivery_status: "TEXT DEFAULT 'not_started'", delivery_note: "TEXT DEFAULT ''" },
 };
 for (const [table, cols] of Object.entries(extraCols)) {

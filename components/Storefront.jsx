@@ -437,6 +437,7 @@ function SellPage() {
           ['4 · You get paid', 'Full agreed amount settled when the car sells. Simple, safe, documented.']].map(([t, b]) => <div className="card" key={t}><strong>{t}</strong><p>{b}</p></div>)}
       </div>
       <div className="card sticky-card"><SellForm /></div>
+      <InspectionBookingForm />
     </section>
   </main>);
 }
@@ -523,6 +524,95 @@ function DealersPageLegacy() {
         <button className="btn small secondary" onClick={() => go('/?vendor=' + d.org_id)}>View Stock →</button></div>))}
     </div></section></main>);
 }
+
+// ---------------- audit-pass additions ----------------
+function RefAction({ label, cls, ph, act, notify, done, run }) {
+  const [open, setOpen] = useState(false); const [val, setVal] = useState('');
+  if (!open) return <button className={cls} onClick={() => setOpen(true)}>{label}</button>;
+  const go2 = async () => { try { if (act) await act(() => run(val), done); else { await run(val); if (notify) notify(done); } setOpen(false); } catch (e) { if (notify) notify(e.message, 'err'); } };
+  return (<span className="row wrap"><input aria-label={ph} placeholder={ph} value={val} onChange={(e) => setVal(e.target.value)} />
+    <button className="btn tiny accent" onClick={go2}>Confirm</button><button className="btn tiny secondary" onClick={() => setOpen(false)}>Cancel</button></span>);
+}
+function NotifBell({ user }) {
+  const [items, setItems] = useState(null); const [open, setOpen] = useState(false);
+  useEffect(() => { if (!user) return; api('notifications/mine').then((d) => setItems(d.notifications || [])).catch(() => setItems([])); }, [user && user.id]);
+  if (!user) return null;
+  const unread = (items || []).filter((n) => n.status !== 'read').length;
+  const markAll = async () => { try { await post('notifications/read', {}); } catch {} setItems((items || []).map((n) => ({ ...n, status: 'read' }))); };
+  return (<span className="notif-wrap"><button className="mx-icon-btn" aria-label="Notifications" aria-expanded={open} onClick={() => setOpen(!open)}>🔔{unread > 0 && <sup>{unread}</sup>}</button>
+    {open && <span className="notif-pop card">{(items || []).slice(0, 8).map((n) => <p key={n.id} className={n.status === 'read' ? 'muted small' : 'small'}><strong>{n.title}</strong> — {n.body}</p>)}{(items || []).length === 0 && <p className="muted small">No notifications yet.</p>}<button className="btn tiny secondary" onClick={markAll}>Mark all read</button></span>}</span>);
+}
+function SoldPrices() {
+  const [rows, setRows] = useState(null); const [make, setMake] = useState(''); const [model, setModel] = useState('');
+  const load = () => api('public/sold-prices?make=' + encodeURIComponent(make) + '&model=' + encodeURIComponent(model)).then((d) => setRows(d.sold_prices || [])).catch(() => setRows([]));
+  useEffect(() => { load(); }, []);
+  return (<div className="card table-scroll"><h3>Recently sold prices (market transparency)</h3>
+    <div className="row wrap"><input aria-label="Make filter" placeholder="Make (e.g. Toyota)" value={make} onChange={(e) => setMake(e.target.value)} /><input aria-label="Model filter" placeholder="Model (e.g. Camry)" value={model} onChange={(e) => setModel(e.target.value)} /><button className="btn small secondary" onClick={load}>Filter</button></div>
+    {rows === null ? <p className="muted">Loading…</p> : rows.length === 0 ? <p className="muted">No completed sales recorded for this filter yet.</p> : <table className="table"><thead><tr><th>Make</th><th>Model</th><th>Sales</th><th>Avg price</th><th>Range</th></tr></thead><tbody>
+      {rows.map((r) => <tr key={r.make + r.model}><td>{r.make}</td><td>{r.model}</td><td>{r.sales}</td><td><strong>{naira(r.avg_kobo)}</strong></td><td className="muted">{naira(r.min_kobo)} – {naira(r.max_kobo)}</td></tr>)}</tbody></table>}
+    <p className="muted small">Based on locked, completed transactions on Delgra — helps you price fairly as seller or buyer.</p></div>);
+}
+function DealDocs({ dealId, notify }) {
+  const [docs, setDocs] = useState(null); const [hand, setHand] = useState(null);
+  useEffect(() => { api('deals/' + dealId + '/documents').then((d) => { setDocs(d.documents || []); setHand(d.handover || null); }).catch((e) => notify && notify(e.message, 'err')); }, [dealId]);
+  if (docs === null) return null;
+  return (<div><h4>Deal documents</h4>
+    {hand && <p className="small">🧾 Handover recorded {fmtDate(hand.created_at)} — vehicle physically transferred.</p>}
+    {docs.length === 0 ? <p className="muted small">No documents uploaded yet — staff attach ID/agreement scans during verification.</p> : docs.map((m) => <p key={m.id} className="small"><a href={'/api/v1/media/' + m.id} target="_blank" rel="noreferrer">📄 {m.label || m.kind}</a> <span className="muted">{fmtDate(m.created_at)}</span></p>)}
+  </div>);
+}
+function BuyerViewingForm({ dealId, notify }) {
+  const [when, setWhen] = useState(''); const [place, setPlace] = useState('Port Harcourt showroom'); const [done, setDone] = useState(false);
+  return (<form className="row wrap" onSubmit={async (e) => { e.preventDefault(); try { await post('deals/' + dealId + '/viewing-requests', { preferred_at: when ? new Date(when).toISOString() : '', location_text: place }); setDone(true); notify('Viewing requested ✓ — operations will confirm shortly.'); } catch (err2) { notify(err2.message, 'err'); } }}>
+    <label>Preferred date<input type="datetime-local" value={when} onChange={(e) => setWhen(e.target.value)} /></label>
+    <label>Place<input value={place} onChange={(e) => setPlace(e.target.value)} /></label>
+    <button className="btn small accent" disabled={done}>{done ? 'Requested ✓' : 'Request viewing'}</button></form>);
+}
+function BankChangeForm({ notify }) {
+  const [bank, setBank] = useState(''); const [acct, setAcct] = useState(''); const [sent, setSent] = useState(false);
+  return (<div className="card"><h3>Change settlement bank</h3>
+    <p className="muted small">Bank changes need dual approval (maker–checker) before they apply. Only the last 4 digits are stored; finance verifies ownership before the next settlement.</p>
+    <form className="row wrap" onSubmit={async (e) => { e.preventDefault(); try { await post('vendor/bank-change', { bank_name: bank, account_number: acct }); setSent(true); notify('Bank change requested ✓ — finance will review.'); } catch (err2) { notify(err2.message, 'err'); } }}>
+      <label>New bank name<input required value={bank} onChange={(e) => setBank(e.target.value)} /></label>
+      <label>New account number<input required inputMode="numeric" autoComplete="off" value={acct} onChange={(e) => setAcct(e.target.value.replace(/\D/g, '').slice(0, 10))} /></label>
+      <button className="btn secondary" disabled={sent}>{sent ? 'Requested ✓' : 'Request change'}</button></form></div>);
+}
+function VendorAnalytics({ notify }) {
+  const [data, setData] = useState(null);
+  useEffect(() => { api('vendor/analytics').then(setData).catch((e) => notify && notify(e.message, 'err')); }, []);
+  if (!data) return null;
+  return (<div className="card table-scroll"><h3>Listing performance</h3>
+    <p className="muted small">Published: <strong>{data.totals.published}</strong> · Buyer enquiries: <strong>{data.totals.enquiries}</strong> · Saved by buyers: <strong>{data.totals.saves}</strong></p>
+    {data.vehicles.length === 0 ? <p className="muted">No listings yet — publish a car to see performance here.</p> : <table className="table"><thead><tr><th>Car</th><th>Status</th><th>Asking</th><th>Enquiries</th><th>Saves</th></tr></thead><tbody>
+      {data.vehicles.map((v) => <tr key={v.id}><td>{v.year} {v.make} {v.model}</td><td><Badge>{v.status}</Badge></td><td>{naira(v.asking_price_kobo)}</td><td>{v.enquiries}</td><td>{v.saves}</td></tr>)}</tbody></table>}</div>);
+}
+function InspectionBookingForm() {
+  const [f, setF] = useState({ name: '', phone: '', email: '', city: 'Port Harcourt', vehicle_text: '', preferred_date: '' }); const [msg, setMsg] = useState('');
+  return (<div className="card"><h3>🔍 Book an inspection of your car</h3>
+    <p className="muted small">Selling, or buying elsewhere? Our inspectors check engine, electrics, bodywork and road-test honesty — you get the condition in writing before money moves.</p>
+    <form onSubmit={async (e) => { e.preventDefault(); try { const d = await post('public/inspection-bookings', f); setMsg('✓ ' + (d.message || 'Booking received — we will call you.')); } catch (err2) { setMsg(err2.message); } }}>
+      <div className="grid2">
+        <label>Your name<input required value={f.name} autoComplete="name" onChange={(e) => setF({ ...f, name: e.target.value })} /></label>
+        <label>Phone<input required value={f.phone} autoComplete="tel" placeholder="080…" onChange={(e) => setF({ ...f, phone: e.target.value })} /></label>
+        <label>Vehicle (make / model / year)<input value={f.vehicle_text} placeholder="e.g. Toyota Camry 2019" onChange={(e) => setF({ ...f, vehicle_text: e.target.value })} /></label>
+        <label>Preferred date<input type="date" value={f.preferred_date} onChange={(e) => setF({ ...f, preferred_date: e.target.value })} /></label>
+      </div>
+      <button className="btn accent">Book inspection</button> {msg && <p className="small">{msg}</p>}</form></div>);
+}
+function AdminSystemTab({ act }) {
+  const [sys, setSys] = useState(null); const [bcs, setBcs] = useState([]); const [bks, setBks] = useState([]);
+  const load = () => { api('admin/system').then(setSys).catch(() => {}); api('admin/bank-changes').then((d) => setBcs(d.requests || [])).catch(() => {}); api('admin/inspection-bookings').then((d) => setBks(d.bookings || [])).catch(() => {}); };
+  useEffect(() => { load(); }, []);
+  return (<><h2>System & operations</h2>
+    {sys && <div className="card"><h3>Platform health</h3><p className="small">Uptime {Math.round(sys.uptime_s / 3600)}h · Memory {sys.memory_mb} MB · Users {sys.db.users} · Vehicles {sys.db.vehicles} · Deals {sys.db.deals}<br />
+      <span className="muted">Pending reviews {sys.db.pending_reviews} · New finance applications {sys.db.new_finance_applications} · New inspection bookings {sys.db.new_bookings} · Backups {sys.backups.count} (latest {sys.backups.latest || 'none'}) · Demo mode {String(sys.demo_mode)}</span></p>
+      <p className="small muted">Providers configured — paystack {sys.providers.paystack ? '✓' : '—'} · flutterwave {sys.providers.flutterwave ? '✓' : '—'} · email {sys.providers.email ? '✓' : '—'} · SMS {sys.providers.sms ? '✓' : '—'} · WhatsApp {sys.providers.whatsapp ? '✓' : '—'} · push {sys.providers.vapid ? '✓' : '—'}</p></div>}
+    <div className="card"><h3>Settlement bank changes (maker–checker)</h3>
+      {bcs.length === 0 ? <p className="muted">No bank-change requests.</p> : bcs.map((b) => <p key={b.id} className="small"><strong>{b.legal_name || b.org_id}</strong> → {b.bank_name} ••••{b.account_last4} · <Badge>{b.status}</Badge> {b.status === 'pending' && <span><button className="btn tiny accent" onClick={() => act(async () => { await post('admin/bank-changes/' + b.id + '/decision', { decision: 'approve' }); load(); }, 'Bank change approved ✓')}>Approve</button> <button className="btn tiny danger" onClick={() => act(async () => { await post('admin/bank-changes/' + b.id + '/decision', { decision: 'reject' }); load(); }, 'Bank change rejected')}>Reject</button></span>}</p>)}</div>
+    <div className="card"><h3>Inspection bookings</h3>
+      {bks.length === 0 ? <p className="muted">No bookings yet.</p> : bks.map((b) => <p key={b.id} className="small"><strong>{b.name}</strong> · {b.phone} · {b.vehicle_text || 'vehicle'} · {b.city}{b.preferred_date ? ' · ' + b.preferred_date : ''} · <Badge>{b.status}</Badge></p>)}</div></>);
+}
+
 function FavoritesPage({ notify }) {
   const [cars, setCars] = useState([]); const [favs, setFavs] = useState(getFavs());
   useEffect(() => { const onF = () => setFavs(getFavs()); addEventListener('fav-changed', onF);
@@ -530,7 +620,7 @@ function FavoritesPage({ notify }) {
     return () => removeEventListener('fav-changed', onF); }, []);
   const mine = cars.filter((v) => favs.includes(v.id));
   return (<main className="wrap"><h1>❤️ My Favourite Cars</h1>
-    {mine.length === 0 ? <div className="card empty">No favourites yet — tap the 🤍 heart on any car to save it here.</div>
+    {mine.length === 0 ? <div className="card empty">No favourites yet — tap the 🤍 heart on any car to save it here.<SoldPrices /></div>
       : <div className="car-grid">{mine.map((v) => <VehicleCard key={v.id} v={v} favs={favs} compares={getCompare()} />)}</div>}</main>);
 }
 function ComparePage({ notify }) {
@@ -561,23 +651,23 @@ function Auth({ mode, user, setUser, notify }) {
         else { setUser(d.user); notify('Welcome back ✓'); go(d.user.role === 'buyer' ? '/buyer' : ['dealer_owner','vendor_individual'].includes(d.user.role) ? '/vendor' : ['inspector'].includes(d.user.role) ? '/inspector' : '/admin'); } }
     } catch (err2) { notify(err2.message, 'err'); } };
   if (mfaToken) return (<main className="wrap narrow"><div className="card"><h2>Authenticator code</h2>
-    <label>6-digit code<input value={mfaCode} onChange={(e) => setMfaCode(e.target.value)} inputMode="numeric" /></label>
+    <label>6-digit code<input autoComplete="one-time-code" value={mfaCode} onChange={(e) => setMfaCode(e.target.value)} inputMode="numeric" /></label>
     <button className="btn" onClick={async () => { try { const d = await post('auth/mfa', { mfa_token: mfaToken, code: mfaCode }); setUser(d.user); go('/admin'); } catch (e) { notify(e.message, 'err'); } }}>Verify & sign in</button></div></main>);
   return (<main className="mx2-auth-wrap"><div className="card mx2-auth-card"><span className="logo-badge mx2-auth-logo">D</span><h1>{mode === 'register' ? 'Create Your Delgra Account' : 'Login With Your Delgra Account'}</h1>
     <form onSubmit={submit}>
-      {mode === 'register' && <><label>Full name<input required value={form.display_name} onChange={(e) => setForm({ ...form, display_name: e.target.value })} /></label>
-        <label>Phone<input value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} placeholder="080…" /></label>
+      {mode === 'register' && <><label>Full name<input required autoComplete="name" value={form.display_name} onChange={(e) => setForm({ ...form, display_name: e.target.value })} /></label>
+        <label>Phone<input autoComplete="tel" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} placeholder="080…" /></label>
         <label>Account type<select value={form.role} onChange={(e) => setForm({ ...form, role: e.target.value })}><option value="buyer">Buyer</option><option value="vendor_individual">Vehicle owner (vendor)</option><option value="dealer_owner">Dealer</option><option value="inspector">Inspector (staff-approved)</option></select></label></>}
-      <label>Email<input required type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} /></label>
-      <label>Password<input required type="password" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} placeholder={mode === 'register' ? '10+ chars, upper+lower+digit' : ''} /></label>
+      <label>Email<input required autoComplete="email" type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} /></label>
+      <label>Password<input required autoComplete={mode === 'register' ? 'new-password' : 'current-password'} type="password" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} placeholder={mode === 'register' ? '10+ chars, upper+lower+digit' : ''} /></label>
       <button className="btn block">{mode === 'register' ? 'Create account' : 'Sign in'}</button></form>
     {mode === 'login' && <p className="muted small"><button type="button" className="linklike" onClick={() => setResetOpen(!resetOpen)}>Forgot your password?</button></p>}
     {mode === 'login' && resetOpen && (<div className="mx3-box">
-      <label>Email<input type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} placeholder="you@example.com" /></label>
+      <label>Email<input type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} autoComplete="email" placeholder="you@example.com" /></label>
       <div className="row wrap"><button type="button" className="btn small secondary" onClick={async () => { try { const d = await post('auth/password/forgot', { email: form.email }); setResetSent(d.dev_code ? ('Dev mode code: ' + d.dev_code) : 'Code sent — check your email (and spam). It expires in 10 minutes.'); } catch (e) { notify(e.message, 'err'); } }}>Send reset code</button></div>
       {resetSent && <p className="muted small">{resetSent}</p>}
       <label>Reset code<input value={resetCode} onChange={(e) => setResetCode(e.target.value)} inputMode="numeric" placeholder="6-digit code" /></label>
-      <label>New password<input type="password" value={newPw} onChange={(e) => setNewPw(e.target.value)} placeholder="10+ chars, upper+lower+digit" /></label>
+      <label>New password<input autoComplete="new-password" type="password" value={newPw} onChange={(e) => setNewPw(e.target.value)} placeholder="10+ chars, upper+lower+digit" /></label>
       <button type="button" className="btn small accent" onClick={async () => { try { const d = await post('auth/password/reset', { email: form.email, code: resetCode, new_password: newPw }); notify(d.message || 'Password updated ✓'); setResetOpen(false); } catch (e) { notify(e.message, 'err'); } }}>Reset password</button>
     </div>)}
     <div className="mx2-social"><span>Continue with</span><a className="btn secondary" href={WA_LINK} target="_blank" rel="noreferrer">💬 WhatsApp</a><a className="btn secondary" href={PHONE_LINK}>📞 Call Showroom</a></div>
@@ -624,6 +714,8 @@ function Buyer({ user, setUser, notify }) {
       <h4>Offers</h4>{open.offers.map((o) => <p key={o.id}>{o.kind} — <strong>{naira(o.amount_kobo)}</strong> · {o.status} {o.conditions && `· ${o.conditions}`}</p>)}
       <MakeOffer dealId={open.deal.id} notify={notify} refresh={() => openDeal(open.deal.id)} />
       <h4>Viewings</h4>{open.viewings.map((v) => <p key={v.id}>{fmtDate(v.scheduled_at)} · {v.location_text} · {v.status}</p>)}
+      <BuyerViewingForm dealId={open.deal.id} notify={notify} />
+      <DealDocs dealId={open.deal.id} notify={notify} />
     </div>}
   </main>);
 }
@@ -655,8 +747,10 @@ function Vendor({ user, notify }) {
       <label className="check"><input type="checkbox" checked={pf.accept_agreement} onChange={(e) => setPf({ ...pf, accept_agreement: e.target.checked })} /> I accept the vendor agreement & declare authority to sell / truthful disclosure</label>
       <button className="btn" onClick={async () => { try { await post('vendor/profile', pf); notify('Profile saved ✓ (staff approval required before publication)'); load(); } catch (e) { notify(e.message, 'err'); } }}>Save profile</button>
       <p className="muted small">Full account numbers are never stored — only last 4. Bank ownership is verified by staff before first settlement; changes need dual approval.</p></div>
+      <BankChangeForm notify={notify} />
 
     <PlanBox notify={notify} />
+    <VendorAnalytics notify={notify} />
     <VendorDelivery notify={notify} />
     <DataRightsBox notify={notify} />
     <div className="card"><h3>👥 Dealer Team</h3><p className="muted">Invite staff to manage stock with you (dealer accounts).</p>
@@ -729,7 +823,7 @@ function Admin({ user, notify }) {
   useEffect(() => { if (user) loadAll().catch(() => {}); }, [user, tab]);
   if (!user) return <main className="wrap"><div className="card">Sign in (staff). Demo: admin@demo.local / Demo1234!</div></main>;
   const act = async (fn, ok) => { try { await fn(); tell(ok || 'Done ✓'); loadAll(); } catch (e) { tell(e.message); } };
-  const tabs = ['overview','leads','vehicles','vendors','deals','finance','cases','verifications','users','zones','audit'];
+  const tabs = ['overview','leads','vehicles','vendors','deals','finance','cases','verifications','users','zones','system','audit'];
   return (<main className="wrap wide"><h1>Admin console — {user.role}</h1>
     <div className="row wrap tabs">{tabs.map((t) => <button key={t} className={tab === t ? 'btn small' : 'btn small secondary'} onClick={() => setTab(t)}>{t}</button>)}</div>
     {msg && <p className="msg">{msg}</p>}
@@ -746,7 +840,7 @@ function Admin({ user, notify }) {
           <button className="btn small secondary" onClick={() => act(() => post(`admin/vehicles/${v.id}/review`, { action: 'review-inspection' }), 'Inspection reviewed → under review')}>Review inspection</button>
           <button className="btn small" onClick={() => act(() => post(`admin/vehicles/${v.id}/review`, { action: 'approve' }), 'Approved ✓')}>Approve</button>
           <button className="btn small" onClick={() => act(() => post(`admin/vehicles/${v.id}/review`, { action: 'publish' }), 'Published ✓')}>Publish</button>
-          <button className="btn small danger" onClick={() => act(() => post(`admin/vehicles/${v.id}/review`, { action: 'reject', note: prompt('Reason') || '' }), 'Rejected')}>Reject</button>
+          <RefAction label="Reject" cls="btn small danger" ph="Reason for rejection" act={act} done="Rejected ✓" run={(note) => post(`admin/vehicles/${v.id}/review`, { action: 'reject', note })} />
         </div></div>)}
       {data.vehicles.length === 0 && <div className="card">No vehicles.</div>}</>}
     {tab === 'vendors' && <><h2>Vendors</h2>{data.vendors.map((v) => <div className="card row between" key={v.id}><span><strong>{v.legal_name || v.org_name}</strong> · {v.kind} · bank ••••{v.account_last4} {v.bank_verified ? '✓ verified' : '(unverified)'}<br /><span className="muted">{v.city}, {v.state} · agreement: {v.agreement_accepted_at ? 'accepted ' + fmtDate(v.agreement_accepted_at) : 'not accepted'}</span></span>
@@ -760,8 +854,9 @@ function Admin({ user, notify }) {
     {tab === 'users' && <><h2>Users & Roles</h2>{data.users.map((u) => <div className="card row between" key={u.id}><span><strong>{u.display_name || u.email}</strong> ({u.role}) · {u.email} · {u.status}{u.totp_enabled ? ' · MFA on' : ''}</span>
       <span className="row wrap"><select defaultValue={u.role} id={'role-'+u.id}>{['buyer','vendor_individual','dealer_owner','dealer_staff','inspector','listing_manager','operations','finance','support','auditor','super_admin'].map((r) => <option key={r}>{r}</option>)}</select>
       <button className="btn small secondary" onClick={() => act(() => post(`admin/users/${u.id}`, { role: document.getElementById('role-'+u.id).value }), 'Role updated ✓')}>Save Role</button>
-      <button className="btn small danger" onClick={() => act(() => post(`admin/users/${u.id}`, { status: u.status === 'active' ? 'suspended' : 'active' }), 'User status updated ✓')}>{u.status === 'active' ? 'Suspend' : 'Activate'}</button></span></div>)}
+      <button className="btn small danger" onClick={() => act(() => post(`admin/users/${u.id}`, { status: u.status === 'active' ? 'suspended' : 'active' }), 'User status updated ✓')}>{u.status === 'active' ? 'Suspend' : 'Activate'}</button><button className="btn small secondary" onClick={() => act(() => post(`admin/users/${u.id}/reset-password`, {}), 'Password reset code sent ✓')}>Send password reset</button></span></div>)}
       {data.users.length===0 && <div className="card">User management is available to super admins.</div>}</>}
+    {tab === 'system' && <AdminSystemTab act={act} />}
     {tab === 'zones' && <><h2>Service Zones</h2>{(data.zones||[]).map((z) => <div className="card row between" key={z.id}><span><strong>{z.city}, {z.state}</strong> {z.lga && `· ${z.lga}`}<br /><span className="muted">{z.capacity_note}</span></span><Badge tone={z.tier==='active'?'ok':z.tier==='partner'?'info':'warn'}>{z.tier}</Badge></div>)}
       <ZoneForm act={act} /></>}
     {tab === 'audit' && <><h2>Audit log (append-only)</h2><div className="card table-scroll"><table className="table"><thead><tr><th>When</th><th>Actor</th><th>Action</th><th>Entity</th></tr></thead><tbody>
@@ -854,12 +949,12 @@ function FinanceTab({ user, fin, totals, settlements = [], payments = [], act, t
       <p className="muted small">20% is never 20% of selling price. Individual split/equity stay placeholders until the signed partner agreement defines the pool.</p></div>
     <div className="card"><h3>Settlements</h3>{settlements.map((s) => <div className="row between wrap" key={s.id}><span>Vendor payout <strong>{naira(s.vendor_payable_kobo)}</strong> · fee {naira(s.company_fee_kobo)} · <Badge>{s.status}</Badge></span>
       <span className="row">{s.status==='prepared' && <button className="btn small" onClick={() => act(() => post(`admin/settlements/${s.id}/approve`, {}), 'Settlement approved ✓')}>Approve</button>}
-      {s.status==='approved' && <button className="btn small accent" onClick={() => act(() => post(`admin/settlements/${s.id}/complete`, { provider_ref: prompt('Bank settlement reference') || '' }), 'Settlement completed ✓')}>Complete with Bank Ref</button>}</span></div>)}
+      {s.status==='approved' && <RefAction label="Complete with Bank Ref" cls="btn small accent" ph="Bank settlement reference" act={act} done="Settlement completed ✓" run={(ref) => post(`admin/settlements/${s.id}/complete`, { provider_ref: ref })} />}</span></div>)}
       {settlements.length===0 && <p className="muted">No settlements yet — prepare one from a deal after payment is confirmed & reconciled.</p>}</div>
     <AdminPlanPurchases notify={notify} /><AdminReviews notify={notify} />
     <div className="card"><h3>Payments & Refunds</h3>{payments.map((pm) => <div className="row between wrap" key={pm.id}><span>{naira(pm.amount_kobo)} · <Badge>{pm.status}</Badge> <span className="muted">{pm.provider_ref || ''}</span></span>
-      <span className="row">{['provider_confirmed','reconciled','settled'].includes(pm.status) && <button className="btn small danger" onClick={() => act(() => post(`admin/payments/${pm.id}/refund`, { reason: 'customer_request', provider_ref: prompt('Refund bank reference') || 'REFUND' }), 'Refund initiated ✓')}>Refund</button>}
-      {pm.status==='refund_pending' && <button className="btn small" onClick={() => act(() => post(`admin/payments/${pm.id}/refund-complete`, { provider_ref: prompt('Completion reference') || 'REFUND' }), 'Refund completed ✓')}>Complete Refund</button>}</span></div>)}
+      <span className="row">{['provider_confirmed','reconciled','settled'].includes(pm.status) && <RefAction label="Refund" cls="btn small danger" ph="Refund bank reference" act={act} done="Refund initiated ✓" run={(ref) => post(`admin/payments/${pm.id}/refund`, { reason: 'customer_request', provider_ref: ref || 'REFUND' })} />}
+      {pm.status==='refund_pending' && <RefAction label="Complete Refund" cls="btn small" ph="Completion reference" act={act} done="Refund completed ✓" run={(ref) => post(`admin/payments/${pm.id}/refund-complete`, { provider_ref: ref || 'REFUND' })} />}</span></div>)}
       {payments.length===0 && <p className="muted">No payment intents yet.</p>}</div>
     <div className="card"><h3>Exports</h3><a className="btn secondary" href="/api/v1/admin/export/deals.csv">⬇ Export deals CSV (logged)</a></div>
   </>);
@@ -1204,6 +1299,8 @@ function DealerSingle({ orgId, notify }) {
     api('public/meta').then(setMeta).catch(() => {});
     api('public/vehicles?vendor_org_id=' + encodeURIComponent(orgId) + '&limit=60').then((d) => setCars(d.vehicles || [])).catch((e) => notify && notify(e.message, 'err'));
   }, [orgId]);
+  const [agg, setAgg] = useState(null);
+  useEffect(() => { api('public/dealers/' + encodeURIComponent(orgId)).then(setAgg).catch(() => {}); }, [orgId]);
   const dealer = (meta?.dealers || []).find((d) => d.org_id === orgId);
   const name = dealer?.name || 'Delgra Partner Dealer';
   const initials = name.split(' ').map((w) => w[0]).slice(0, 2).join('');
@@ -1211,6 +1308,7 @@ function DealerSingle({ orgId, notify }) {
     <section className="mx2-dealer-banner"><img src="/cars/hero.webp" alt="" /><div className="mx2-banner-shade" /></section>
     <section className="wrap mx2-dealer-layout">
       <div className="mx2-dealer-main">
+        {agg && <div className="card"><p className="small" style={{ margin: 0 }}>★ <strong>{agg.avg_rating ? Number(agg.avg_rating).toFixed(1) : '—'}</strong> · {agg.reviews} verified buyer review{agg.reviews === 1 ? '' : 's'} · {agg.listings} published listing{agg.listings === 1 ? '' : 's'} on Delgra</p></div>}
         <div className="mx2-dealer-head">
           <div className="mx2-dealer-logo">{initials}</div>
           <div><h1>{name}</h1><p className="muted">📍 {dealer?.city || 'Port Harcourt'}, {dealer?.state || 'Rivers State'} · <strong>{dealer ? dealer.listings : cars.length} Cars Listed</strong> · ✓ Verified Partner</p></div>
@@ -1665,7 +1763,7 @@ function AdminPlanPurchases({ notify }) {
   if (!rows.length) return null;
   return (<div className="card"><h3>Dealer Plan Purchases</h3>{rows.map((x) => (
     <div className="row between wrap" key={x.id}><span><strong>{x.legal_name}</strong> · {x.plan} · {naira(x.amount_kobo)} · <Badge>{x.status}</Badge> <span className="muted">{x.provider_ref || ''}</span></span>
-    {x.status === 'created' && <button className="btn tiny accent" onClick={async () => { const ref = prompt('Bank/gateway confirmation reference:'); if (!ref) return; try { await post(`admin/plan-purchases/${x.id}/confirm`, { provider_ref: ref }); notify('Plan activated ✓'); load(); } catch (e) { notify(e.message, 'err'); } }}>Confirm Payment</button>}</div>))}
+    {x.status === 'created' && <RefAction label="Confirm Payment" cls="btn tiny accent" ph="Bank/gateway confirmation reference" notify={notify} done="Plan activated ✓" run={async (ref) => { await post(`admin/plan-purchases/${x.id}/confirm`, { provider_ref: ref }); load(); }} />}</div>))}
   </div>);
 }
 function AdminReviews({ notify }) {
@@ -1782,7 +1880,7 @@ export default function App() {
       </nav>
       <div className="mx-nav-right">
         <button className="mx-icon-btn" aria-label="Search cars" onClick={() => setSearchOpen(!searchOpen)}>🔍</button>
-        <a className="mx-icon-btn" href="#/favorites" aria-label="My favourites">🤍{favCount > 0 && <sup>{favCount}</sup>}</a>
+        <a className="mx-icon-btn" href="#/favorites" aria-label="My favourites">🤍{favCount > 0 && <sup>{favCount}</sup>}</a><NotifBell user={user} />
         <a className="mx-icon-btn" href="#/compare" aria-label="Compare cars">⇄{cmpCount > 0 && <sup>{cmpCount}</sup>}</a>
         <a className="btn small accent mx-add-listing" href="#/sell">＋ Add Listing</a>
         <button className="mx-icon-btn mx-burger" aria-label="Open menu" onClick={() => setDrawer(true)}>☰</button>
@@ -1792,8 +1890,8 @@ export default function App() {
         <button className="btn accent" type="submit">Search</button></form>}
     </header>
 
-    {drawer && <div className="mx-drawer-wrap" onClick={() => setDrawer(false)}><aside className="mx-drawer" onClick={(e) => e.stopPropagation()}>
-      <button className="mx-drawer-x" onClick={() => setDrawer(false)} aria-label="Close menu">✕</button>
+    {drawer && <div className="mx-drawer-wrap" onClick={() => setDrawer(false)}><aside className="mx-drawer" role="dialog" aria-modal="true" aria-label="Menu" onClick={(e) => e.stopPropagation()}>
+      <button className="mx-drawer-x" autoFocus onClick={() => setDrawer(false)} aria-label="Close menu">✕</button>
       <div className="footer-brand" style={{ color: 'var(--navy)' }}><span className="logo-badge">D</span> {BRAND}</div>
       <h4>Explore</h4>
       <a href="#/">Home — Latest Cars</a><a href="#/how">About Us</a><a href="#/services">Our Services</a><a href="#/dealers">Our Dealers</a><a href="#/blog">Blog & Guides</a><a href="#/calculator">Finance Calculator</a><a href="#/faq">FAQ</a><a href="#/team">Our Team</a><a href="#/pricing">Pricing Plan</a><a href="#/shop">Our Shop</a><a href="#/cars">Cars Grid</a><a href="#/cars-list">Cars List</a><a href="#/d2">Home Design 2</a><a href="#/d3">Home Design 3</a><a href="#/contact">Contact Us</a>

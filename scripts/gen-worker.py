@@ -153,7 +153,8 @@ src = src[:s0] + FILES_BLOCK + src[s1:]; print('ok: files block')
 
 rep("writeFileSync(join(DATA_DIR, rel), buf);", "await putFile(rel, buf);", 'media write -> R2')
 rep("return res.end(readFileSync(join(DATA_DIR, m.file_path)));", "return res.end(await getFile(m.file_path));", 'media read -> R2')
-rep("uptime_s: Math.round(process.uptime()), memory_mb: Math.round(process.memoryUsage().rss / 1048576)", "uptime_s: 0, memory_mb: 0", 'health process')
+for __pat, __repl in [("Math.round(process.uptime())", "0"), ("Math.round(process.memoryUsage().rss / 1048576)", "0")]:
+    __c = src.count(__pat); src = src.replace(__pat, __repl); print('ok generic process', __pat, 'x', __c)
 g0 = src.index('function gzipCached(file) {'); g1 = src.index('\n', g0) + 1
 src = src[:g0] + src[g1:]; print('ok: gzipCached removed')
 
