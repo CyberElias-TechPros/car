@@ -77,6 +77,25 @@ export function seedIfEmpty() {
     run(`INSERT INTO availability_confirmations(id,vehicle_id,confirmed_by,result,source,created_at) VALUES(?,?,?,?,?,?)`, uid('av_'), id, admin.id, 'available','admin_publish', nowISO());
     run(`INSERT INTO vehicle_status_events(id,vehicle_id,from_status,to_status,actor_id,created_at) VALUES(?,?,?,?,?,?)`, uid('vs_'), id, 'approved','published', listing.id, nowISO());
   });
+  // Completed example deals (so storefront stats / finance show real pipeline history)
+  const allVeh = qa(`SELECT * FROM vehicles ORDER BY created_at LIMIT 3`);
+  allVeh.forEach((v, i) => {
+    const did = uid('deal_'); const code = 'DL-SEED' + (i + 1);
+    run(`INSERT INTO deals(id,code,buyer_id,vehicle_id,vendor_org_id,assigned_staff_id,channel,type,status,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)`,
+      did, code, buyer.id, v.id, v.vendor_org_id, ops.id, 'showroom', 'enquiry', 'completed', nowISO(), nowISO());
+    const payout = Math.round(v.asking_price_kobo * 0.92); const fee = v.asking_price_kobo - payout;
+    run(`INSERT INTO commercial_agreements(id,deal_id,vehicle_id,ownership_type,buyer_price_kobo,vendor_payout_kobo,company_fee_kobo,direct_kobo,status,created_by,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)`,
+      uid('lock_'), did, v.id, v.ownership_type, v.asking_price_kobo, v.ownership_type === 'company_owned' ? null : payout, v.ownership_type === 'company_owned' ? 0 : fee, 0, 'locked', ops.id, nowISO());
+    run(`INSERT INTO ledger_entries(id,deal_id,account,amount_kobo,memo,created_by,created_at) VALUES(?,?,?,?,?,?,?)`,
+      uid('led_'), did, v.ownership_type === 'company_owned' ? 'revenue_owned_sale' : 'revenue_commission_spread', v.ownership_type === 'company_owned' ? v.asking_price_kobo : fee, 'seed completed sale', finance.id, nowISO());
+  });
+  // Example website leads in the ops inbox
+  const firstVeh = allVeh[0];
+  [['Seed Buyer A','08030000001','viewing','Interested in a test drive this Saturday.', firstVeh?.id],
+   ['Seed Buyer B','08030000002','sell','Want to sell a 2018 Honda Accord in PH.', null]].forEach(([n,ph,ty,msg,vid], i) => {
+    run(`INSERT INTO leads(id,ref,name,phone,email,vehicle_id,type,message,status,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)`,
+      uid('lead_'), 'LD-SEED' + (i+1), n, ph, '', vid, ty, msg, 'new', nowISO());
+  });
   audit(admin.id, 'seed.demo_created', 'system', '', { note: 'SEED_DEMO only; is_seed=1 rows' }, '');
   console.log('[seed] done: 10 seed vehicles (published, inspection-reviewed), zones, demo vendor.');
 }

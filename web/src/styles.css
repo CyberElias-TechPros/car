@@ -127,3 +127,9 @@ label.check{display:flex;gap:.5rem;align-items:center} label.check input{width:a
 .cover img{width:100%;height:100%;object-fit:cover}.cover-car{font-size:3rem}.cover-make{font-weight:700}
 .icon-btn{background:none;border:0;font-size:1.2rem;cursor:pointer}
 button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid #7fb0e0;outline-offset:1px}
+.calc-box{background:#eef3f8;border:1px solid var(--line);border-radius:14px;padding:1rem;margin:.8rem 0}
+.calc-box h4{margin:.1rem 0 .5rem;color:var(--navy)}
+.calc-out{display:flex;flex-direction:column;background:#fff;border:1px solid var(--line);border-radius:10px;padding:.7rem;margin-top:.6rem}
+.calc-out strong{font-size:1.35rem;color:var(--accent)} .calc-out small{color:var(--muted)}
+.deal-msgs{display:flex;flex-direction:column;gap:.35rem;width:100%}
+.db-msg{background:#eef3f8;border-radius:9px;padding:.35rem .6rem;font-size:.9rem}

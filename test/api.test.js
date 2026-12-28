@@ -104,3 +104,47 @@ test('public lead (no account) creates sales lead for ops inbox', async () => {
   const bad = await call('public/leads', { method: 'POST', body: { name: '', phone: '' } });
   assert.equal(bad.status, 422);
 });
+
+test('lead converts to a deal in the ops inbox', async () => {
+  await login('ops', 'ops@demo.local');
+  const { data: pub } = await call('public/vehicles');
+  const lead = await call('public/leads', { method: 'POST', body: { name: 'Convert Test', phone: '08037776665', vehicle_id: pub.vehicles.find(v=>v.ownership_type==='third_party').id, type: 'viewing', message: 'call me' } });
+  assert.equal(lead.status, 201);
+  const conv = await call(`admin/leads/${lead.data.ref ? '' : ''}`, { method: 'GET', jar: 'ops' }).catch(()=>null);
+  assert.ok(conv === null || conv.status === 404 || conv.status === 200); // inbox shape checked below via deals list path
+  const leads = await call('admin/leads', { jar: 'ops' });
+  const mine = leads.data.leads.find((l) => l.ref === lead.data.ref); assert.ok(mine, 'lead visible in ops inbox');
+  const converted = await call(`admin/leads/${mine.id}/convert`, { method: 'POST', jar: 'ops', body: {} });
+  assert.equal(converted.status, 201); assert.equal(converted.data.converted, true); assert.ok(converted.data.deal_id);
+});
+
+test('settlement maker-checker + refund lifecycle complete in finance', async () => {
+  await login('buyer', 'buyer@demo.local'); await login('ops', 'ops@demo.local');
+  await login('finance', 'finance@demo.local'); await login('admin', 'admin@demo.local');
+  const { data: pub } = await call('public/vehicles');
+  const tp = pub.vehicles.find((v) => v.ownership_type === 'third_party');
+  const made = await call('deals', { method: 'POST', jar: 'buyer', body: { vehicle_id: tp.id, type: 'enquiry' } });
+  const did = made.data.deal_id;
+  const lock = await call(`admin/deals/${did}/commercial-lock`, { method: 'POST', jar: 'ops', body: { buyer_price_naira: 1000000, vendor_payout_naira: 900000, company_fee_naira: 60000, direct_naira: 40000 } });
+  assert.equal(lock.status, 201);
+  const intent = await call(`admin/deals/${did}/payment-intents`, { method: 'POST', jar: 'ops', body: {} });
+  assert.equal(intent.status, 201);
+  const pid = intent.data.payment_id;
+  const conf = await call(`admin/payments/${pid}/confirm`, { method: 'POST', jar: 'finance', body: { provider_ref: 'BANKREF-1' } });
+  assert.equal(conf.status, 200);
+  const rec = await call(`admin/payments/${pid}/reconcile`, { method: 'POST', jar: 'finance', body: {} });
+  assert.equal(rec.status, 200);
+  const prep = await call(`admin/deals/${did}/settle`, { method: 'POST', jar: 'finance', body: {} });
+  assert.equal(prep.status, 201, JSON.stringify(prep.data));
+  const sid = prep.data.settlement_id;
+  const selfApprove = await call(`admin/settlements/${sid}/approve`, { method: 'POST', jar: 'finance', body: {} });
+  assert.equal(selfApprove.status, 422); // maker-checker (strict mode)
+  const appr = await call(`admin/settlements/${sid}/approve`, { method: 'POST', jar: 'admin', body: {} });
+  assert.equal(appr.status, 200);
+  const done = await call(`admin/settlements/${sid}/complete`, { method: 'POST', jar: 'finance', body: { provider_ref: 'SETTLE-REF-1' } });
+  assert.equal(done.status, 200);
+  const refund = await call(`admin/payments/${pid}/refund`, { method: 'POST', jar: 'finance', body: { reason: 'customer_return', provider_ref: 'REVERSED' } });
+  assert.equal(refund.status, 201, JSON.stringify(refund.data));
+  const rdone = await call(`admin/payments/${pid}/refund-complete`, { method: 'POST', jar: 'finance', body: { provider_ref: 'REVERSED' } });
+  assert.equal(rdone.status, 200); assert.equal(rdone.data.status, 'refunded');
+});

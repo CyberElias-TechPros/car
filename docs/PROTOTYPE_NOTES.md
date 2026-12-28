@@ -24,8 +24,12 @@ frictionless buying journey, and `DEMO_MODE` on.
 2. Real inventory photos per car (uploaded via vendor portal), real phone/WhatsApp Business, real CAC/legal review of payment & refund flows (blockers B-PAY/B-KYC in COST_AND_QUOTA_LEDGER.md).
 3. Replace sample testimonials/stats with verifiable ones.
 
-## Demo script for the client presentation (2 minutes)
-1. Home → search by make/budget → filter SUV → open a car → Call / WhatsApp / Send Enquiry (no account).
-2. Sell Your Car → submit valuation lead.
-3. Sign in as ops (`ops@demo.local` / Demo1234!) → Admin → Leads: both enquiries are waiting there.
-4. Admin → Vehicles: publish flow; Finance tabs show the business engine behind the storefront.
+## Demo script for the client presentation (3 minutes, every step live)
+1. Home → search by make/budget/year/mileage → filter SUV → open a car → photos, finance calculator, Call / WhatsApp / Send Enquiry (no account).
+2. Sell Your Car → submit a valuation request with car details.
+3. Sign in as ops (`ops@demo.local` / Demo1234!) → Admin → Leads: click Convert to Deal on the enquiry.
+4. Deals tab: move stages, book viewing, lock commercial terms, create payment intent.
+5. Sign in as finance (`finance@demo.local`) → Finance: confirm bank reference → reconcile → Prepare Settlement (Deals tab) → Approve → Complete. Refunds work the same way.
+6. Deals tab: Complete Handover (buyer+vendor signed) — deal closes; it appears under Recent Deliveries on the homepage.
+7. Vendor portal (`vendor@demo.local`): add team member, submit a car with photos/documents/video link, Publish Now — it is live on the homepage instantly.
+8. Inspector portal (`inspector@demo.local`): complete a checklist with evidence photo on a submitted car.

@@ -51,7 +51,7 @@ function VehicleCard({ v }) {
         <span className="car-badge inspected">✓ Inspected</span>
       </button>
       <div className="car-body">
-        <div className="stars" aria-label="Rated">★★★★★ <span>(client favourite)</span></div>
+        <div className="stars">★★★★★ <span>· Inspected {fmtDate(v.inspection_summary?.inspected_at)}</span></div>
         <button className="car-title" onClick={() => go('/vehicle/' + v.id)}>{v.year} {v.make} {v.model} {v.trim}</button>
         <ul className="car-specs">
           <li>⚙️ {v.transmission}</li><li>🛣️ {v.mileage?.toLocaleString()} km</li><li>⛽ {v.fuel}</li><li>📍 {v.city}</li>
@@ -69,10 +69,10 @@ function VehicleCard({ v }) {
 }
 
 function LeadForm({ vehicle, fixedType, title }) {
-  const [f, setF] = useState({ name: '', phone: '', message: '', type: fixedType || 'enquiry' });
+  const [f, setF] = useState({ name: '', phone: '', message: '', type: fixedType || 'enquiry', when: '' });
   const [done, setDone] = useState(null); const [busy, setBusy] = useState(false);
   const submit = async (e) => { e.preventDefault(); setBusy(true);
-    try { const d = await post('public/leads', { ...f, vehicle_id: vehicle?.id, type: fixedType || f.type }); setDone(d); }
+    try { const d = await post('public/leads', { ...f, message: f.message + (f.when ? ` Preferred date/time: ${new Date(f.when).toLocaleString('en-NG')}.` : ''), vehicle_id: vehicle?.id, type: fixedType || f.type }); setDone(d); }
     catch (err2) { alert(err2.message); } setBusy(false); };
   if (done) return <div className="lead-success"><div className="lead-success-icon">✓</div><h3>Thank you, {f.name.split(' ')[0]}!</h3><p>{done.message}</p><p className="muted">Your reference is <strong>{done.ref}</strong>. Prefer to talk now? <a href={PHONE_LINK}>Call {PHONE_DISPLAY}</a></p></div>;
   return (<form className="lead-form" onSubmit={submit}>
@@ -80,6 +80,7 @@ function LeadForm({ vehicle, fixedType, title }) {
     {!fixedType && <label>I'm interested in<select value={f.type} onChange={(e) => setF({ ...f, type: e.target.value })}><option value="enquiry">Buying this car</option><option value="viewing">Booking a viewing / test drive</option><option value="offer">Making an offer</option><option value="callback">Requesting a callback</option></select></label>}
     <label>Your name *<input required value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} placeholder="e.g. Chidi Okafor" /></label>
     <label>Phone number *<input required inputMode="tel" value={f.phone} onChange={(e) => setF({ ...f, phone: e.target.value })} placeholder="080…" /></label>
+    {(fixedType || f.type) === 'viewing' && <label>Preferred viewing date & time<input type="datetime-local" value={f.when} onChange={(e) => setF({ ...f, when: e.target.value })} /></label>}
     <label>Message<textarea rows={3} value={f.message} onChange={(e) => setF({ ...f, message: e.target.value })} placeholder={vehicle ? `Hi, I'm interested in the ${vehicle.year} ${vehicle.make} ${vehicle.model}…` : 'How can we help?'} /></label>
     <button className="btn block" disabled={busy}>{busy ? 'Sending…' : 'Send Enquiry →'}</button>
     <p className="form-note">No account needed — we only use your number to call you back about this car.</p>
@@ -88,13 +89,14 @@ function LeadForm({ vehicle, fixedType, title }) {
 
 function Home({ notify }) {
   const [list, setList] = useState([]); const [meta, setMeta] = useState(null);
-  const [f, setF] = useState({ make: '', max_naira: '', body_type: '', fuel: '', transmission: '', sort: '' });
+  const [f, setF] = useState({ make: '', max_naira: '', body_type: '', fuel: '', transmission: '', sort: '', year_from: '', max_mileage: '' });
   const [showAll, setShowAll] = useState(false);
   const load = useCallback(async () => {
     const qs = new URLSearchParams();
     if (f.make) qs.set('make', f.make); if (f.body_type) qs.set('body_type', f.body_type); if (f.fuel) qs.set('fuel', f.fuel);
     if (f.transmission) qs.set('transmission', f.transmission); if (f.sort) qs.set('sort', f.sort);
     if (f.max_naira) qs.set('max_kobo', Math.round(+f.max_naira * 100));
+    if (f.year_from) qs.set('year_from', f.year_from); if (f.max_mileage) qs.set('max_mileage', f.max_mileage);
     const [a, b] = await Promise.all([api('public/vehicles?' + qs + '&limit=60'), api('public/meta')]);
     setList(a.vehicles); setMeta(b);
   }, [f]);
@@ -115,6 +117,8 @@ function Home({ notify }) {
           <label>Make<select value={f.make} onChange={(e) => setF({ ...f, make: e.target.value })}><option value="">All Makes</option>{(meta?.makes || []).map((m) => <option key={m}>{m}</option>)}</select></label>
           <label>Body Type<select value={f.body_type} onChange={(e) => setF({ ...f, body_type: e.target.value })}><option value="">All Types</option>{['Sedan','SUV','Hatchback','Pickup','Van','Coupe'].map((m) => <option key={m}>{m}</option>)}</select></label>
           <label>Fuel<select value={f.fuel} onChange={(e) => setF({ ...f, fuel: e.target.value })}><option value="">Any Fuel</option>{['Petrol','Diesel','Hybrid','Electric'].map((m) => <option key={m}>{m}</option>)}</select></label>
+          <label>Min Year<input inputMode="numeric" placeholder="e.g. 2019" value={f.year_from} onChange={(e) => setF({ ...f, year_from: e.target.value })} /></label>
+          <label>Max Mileage (km)<input inputMode="numeric" placeholder="e.g. 80000" value={f.max_mileage} onChange={(e) => setF({ ...f, max_mileage: e.target.value })} /></label>
           <label>Max Budget (₦)<input inputMode="numeric" placeholder="e.g. 30000000" value={f.max_naira} onChange={(e) => setF({ ...f, max_naira: e.target.value })} /></label>
           <button className="btn accent search-go" onClick={jumpToCars}>Search Cars →</button>
         </div>
@@ -122,10 +126,10 @@ function Home({ notify }) {
     </section>
 
     <section className="stats-bar"><div className="wrap stats-grid">
-      <div><strong>{list.length || meta?.makes?.length || 120}+</strong><span>Quality Cars In Stock*</span></div>
-      <div><strong>500+</strong><span>Happy Clients</span></div>
-      <div><strong>36</strong><span>States — We Deliver</span></div>
-      <div><strong>4.9★</strong><span>Customer Rating</span></div>
+      <div><strong>{meta?.stats?.cars_in_stock ?? list.length}</strong><span>Quality Cars In Stock</span></div>
+      <div><strong>{meta?.stats?.happy_clients ?? 0}+</strong><span>Happy Clients</span></div>
+      <div><strong>{meta?.stats?.partner_dealers ?? 0}</strong><span>Verified Partner Dealers</span></div>
+      <div><strong>{meta?.stats?.vehicles_sold ?? 0}</strong><span>Cars Delivered & Counting</span></div>
     </div></section>
 
     <section className="wrap" id="inventory">
@@ -177,12 +181,12 @@ function Home({ notify }) {
 
     <section className="band-light">
       <div className="wrap">
-        <div className="section-head"><p className="eyebrow">Testimonials</p><h2>What Our Buyers Say</h2></div>
+        <div className="section-head"><p className="eyebrow">Recent Deliveries</p><h2>Keys Handed Over, Smiles Delivered</h2></div>
         <div className="why-grid three">
-          {[['I flew in, test-drove a Camry that afternoon and it was exactly as inspected. Drove home same week.', 'Emeka N.', 'Port Harcourt — Camry buyer'],
-            ['They sourced my Highlander from Lagos, sent inspection photos, and delivered to PH. Zero stress.', 'Mrs. Adaeze O.', 'Rivers — Highlander buyer'],
-            ['Sold my Accord through them in two weeks at a fair price. They handled all the buyers.', 'Tunde B.', 'Lagos — Sold via Prime Auto']].map(([q, n, r]) => (
-            <div className="quote-card" key={n}><div className="stars">★★★★★</div><p>“{q}”</p><strong>{n}</strong><span className="muted">{r}</span></div>))}
+          {(meta?.recent_sold || []).map((s, i) => (
+            <div className="quote-card" key={i}><div className="stars">★★★★★</div><p><strong>{s.year} {s.make} {s.model}</strong> — delivered to its new owner in {s.city}, {s.state}.</p><span className="muted">{fmtDate(s.sold_at)}</span></div>))}
+          {(meta?.recent_sold || []).length === 0 && ['Inspected & certified cars','Verified documents & history','Nationwide delivery to your door'].map((x) => (
+            <div className="quote-card" key={x}><div className="stars">★★★★★</div><p><strong>{x}</strong></p><span className="muted">The {BRAND} promise</span></div>))}
         </div>
       </div>
     </section>
@@ -198,6 +202,16 @@ function Home({ notify }) {
   </main>);
 }
 
+function FinanceCalc({ priceKobo }) {
+  const price = priceKobo / 100;
+  const [depPct, setDepPct] = useState(30); const [months, setMonths] = useState(36);
+  const principal = price * (1 - depPct / 100); const r = 0.24 / 12;
+  const monthly = principal * r / (1 - Math.pow(1 + r, -months));
+  return (<div className="calc-box"><h4>💳 Finance Calculator</h4>
+    <label>Deposit: {depPct}% ({naira(price * depPct / 100)})<input type="range" min="10" max="80" step="5" value={depPct} onChange={(e) => setDepPct(+e.target.value)} /></label>
+    <label>Repayment period<select value={months} onChange={(e) => setMonths(+e.target.value)}>{[12,24,36,48,60].map((m) => <option key={m} value={m}>{m} months</option>)}</select></label>
+    <div className="calc-out"><span>Estimated monthly</span><strong>{naira(Math.round(monthly * 100))}</strong><small>Illustrative at 24% p.a. over {months} months after deposit. Final terms confirmed with our finance partners.</small></div></div>);
+}
 function VehicleDetail({ id, notify }) {
   const [v, setV] = useState(null); const [similar, setSimilar] = useState([]);
   useEffect(() => {
@@ -221,6 +235,7 @@ function VehicleDetail({ id, notify }) {
           {insp.limitations && <p className="muted small">Inspector notes: {insp.limitations}</p>}
           <p className="muted small">Full inspection report available at the showroom — ask our team during your viewing.</p>
         </div>
+        {(v.media || []).filter((m) => m.kind === 'video').map((m) => <div className="card" key={m.id}><h3>🎬 Walkaround Video</h3>{m.external_url && /\.(mp4|webm)(\?|$)/i.test(m.external_url) ? <video className="detail-img" src={m.external_url} controls preload="metadata" /> : <a className="btn accent" href={m.external_url} target="_blank" rel="noreferrer">▶ Watch walkaround video</a>}</div>)}
         <div className="card"><h3>Seller Notes</h3>
           <dl className="specs">
             <dt>Condition history</dt><dd>{v.usage_category} · {v.origin}</dd>
@@ -240,6 +255,7 @@ function VehicleDetail({ id, notify }) {
         <p>{v.description_public}</p>
         {(v.features || []).length > 0 && <p className="muted">{v.features.join(' · ')}</p>}
         <div className="contact-row"><a className="btn accent flex1" href={PHONE_LINK}>📞 Call {PHONE_DISPLAY}</a><a className="btn whatsapp flex1" href={WA_LINK} target="_blank" rel="noreferrer">💬 WhatsApp</a></div>
+        <FinanceCalc priceKobo={v.asking_price_kobo} />
         <LeadForm vehicle={v} title="Interested in this car?" />
         <p className="form-note">✓ Free test drive at our showroom · ✓ Nationwide delivery available</p>
       </aside>
@@ -248,6 +264,25 @@ function VehicleDetail({ id, notify }) {
   </main>);
 }
 
+function SellForm() {
+  const [f, setF] = useState({ name: '', phone: '', make: '', model: '', year: '', mileage: '', price: '', condition: '' });
+  const [done, setDone] = useState(null);
+  const submit = async (e) => { e.preventDefault();
+    try { const d = await post('public/leads', { name: f.name, phone: f.phone, type: 'sell', message: `I want to sell my ${f.year} ${f.make} ${f.model} (${f.mileage || '?'} km, ${f.condition || 'condition n/s'}). My expected price is ₦${f.price}.` }); setDone(d); }
+    catch (err2) { alert(err2.message); } };
+  if (done) return <div className="lead-success"><div className="lead-success-icon">✓</div><h3>Thank you, {f.name.split(' ')[0]}!</h3><p>{done.message}</p><p className="muted">Reference <strong>{done.ref}</strong> — our valuation team will call you today.</p></div>;
+  return (<form className="lead-form" onSubmit={submit}><h3>Get Your Free Valuation</h3>
+    <label>Your name *<input required value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></label>
+    <label>Phone number *<input required inputMode="tel" value={f.phone} onChange={(e) => setF({ ...f, phone: e.target.value })} placeholder="080…" /></label>
+    <div className="form-grid"><label>Make *<input required value={f.make} onChange={(e) => setF({ ...f, make: e.target.value })} placeholder="Toyota" /></label>
+    <label>Model *<input required value={f.model} onChange={(e) => setF({ ...f, model: e.target.value })} placeholder="Camry" /></label>
+    <label>Year<input value={f.year} onChange={(e) => setF({ ...f, year: e.target.value })} /></label>
+    <label>Mileage (km)<input value={f.mileage} onChange={(e) => setF({ ...f, mileage: e.target.value })} /></label></div>
+    <label>Your expected price (₦)<input inputMode="numeric" value={f.price} onChange={(e) => setF({ ...f, price: e.target.value })} /></label>
+    <label>Condition<textarea rows={2} value={f.condition} onChange={(e) => setF({ ...f, condition: e.target.value })} placeholder="Engine, body, AC, any faults…" /></label>
+    <button className="btn accent block">Request Valuation →</button>
+    <p className="form-note">Free valuation, no obligation. We call you back within one working day.</p></form>);
+}
 function SellPage() {
   return (<main>
     <section className="page-hero"><div className="wrap"><h1>Sell Your Car — Stress-Free</h1><p>We market your car to thousands of buyers, handle all enquiries and viewings, and pay you the agreed amount when it sells.</p></div></section>
@@ -258,7 +293,7 @@ function SellPage() {
           ['3 · We find the buyer', 'Your car goes on our showroom floor and website — we handle every call and viewing.'],
           ['4 · You get paid', 'Full agreed amount settled when the car sells. Simple, safe, documented.']].map(([t, b]) => <div className="card" key={t}><strong>{t}</strong><p>{b}</p></div>)}
       </div>
-      <div className="card sticky-card"><LeadForm fixedType="sell" title="Get your free valuation" /></div>
+      <div className="card sticky-card"><SellForm /></div>
     </section>
   </main>);
 }
@@ -323,15 +358,17 @@ function VerifyCard({ user, setUser, notify }) {
 
 // ---------------- Buyer ----------------
 function Buyer({ user, setUser, notify }) {
-  const [deals, setDeals] = useState([]); const [open, setOpen] = useState(null); const [msg, setMsg] = useState(''); const [docBusy, setDocBusy] = useState(false);
-  const load = () => api('buyer/deals').then((d) => setDeals(d.deals)).catch((e) => notify(e.message, 'err'));
+  const [deals, setDeals] = useState([]); const [open, setOpen] = useState(null); const [msg, setMsg] = useState(''); const [docBusy, setDocBusy] = useState(false); const [notifs, setNotifs] = useState([]);
+  const load = () => { api('buyer/deals').then((d) => setDeals(d.deals)).catch((e) => notify(e.message, 'err')); api('notifications/mine').then((d) => setNotifs(d.notifications || [])).catch(() => {}); };
   useEffect(() => { load(); }, []);
   const openDeal = (id) => api('deals/' + id).then(setOpen).catch((e) => notify(e.message, 'err'));
   const requestL2 = async (e) => { const f = e.target.files[0]; if (!f) return; setDocBusy(true);
     try { const m = await uploadFile(f, 'document', 'private'); await post('buyer/verifications', { media_id: m.media_id }); notify('✓ Level-2 document submitted for manual staff review.'); }
     catch (err2) { notify(err2.message, 'err'); } setDocBusy(false); };
   if (!user) return <main className="wrap"><div className="card">Please <a href="#/login">sign in</a> as a buyer.</div></main>;
-  return (<main className="wrap"><h1>Buyer dashboard</h1><VerifyCard user={user} setUser={setUser} notify={notify} />
+  return (<main className="wrap"><h1>Buyer dashboard</h1>
+    {notifs.length > 0 && <div className="card"><h3>🔔 Latest updates</h3>{notifs.slice(0, 6).map((n) => <p key={n.id}><strong>{n.title}</strong> — {n.body} <span className="muted">{fmtDate(n.created_at)}</span></p>)}</div>}
+    <VerifyCard user={user} setUser={setUser} notify={notify} />
     <div className="card"><h3>Level-2 identity document (manual review)</h3><p className="muted">Upload a clear ID document photo. It is stored privately, access-logged, and only the outcome is recorded. Required before high-intent progression at staff discretion.</p>
       <input type="file" accept="image/*" onChange={requestL2} disabled={docBusy} />{docBusy && ' Uploading…'}</div>
     <h2>My deals</h2>
@@ -354,14 +391,15 @@ function MakeOffer({ dealId, notify, refresh }) {
 
 // ---------------- Vendor ----------------
 function Vendor({ user, notify }) {
-  const [profile, setProfile] = useState(null); const [vehicles, setVehicles] = useState([]); const [mediaIds, setMediaIds] = useState([]); const [docIds, setDocIds] = useState([]); const [busy, setBusy] = useState('');
+  const [profile, setProfile] = useState(null); const [vehicles, setVehicles] = useState([]); const [mediaIds, setMediaIds] = useState([]); const [docIds, setDocIds] = useState([]); const [busy, setBusy] = useState(''); const [team, setTeam] = useState([]); const [invite, setInvite] = useState({ email: '', display_name: '', role_in_org: 'sales' });
   const [pf, setPf] = useState({ legal_name: '', phone: '', state: 'Rivers', city: 'Port Harcourt', lga: '', bank_name: '', account_number: '', accept_agreement: false, kind: 'individual' });
   const [vf, setVf] = useState({ make: '', model: '', year: '', trim: '', vin: '', engine_no: '', engine_size: '', body_type: 'Sedan', seating: '', drivetrain: '', fuel: 'Petrol', transmission: 'Automatic', mileage: '', mileage_source: 'Dashboard photo', usage_category: 'Nigeria-used', origin: '', known_owners: '', service_history: '', accident_history: '', repainting: '', repairs: '', known_faults: '', spare_key: false, state: 'Rivers', city: 'Port Harcourt', lga: '', inspection_location: '', asking_price_naira: '', negotiable: true, min_payout_naira: '', description_public: '' });
   const load = () => api('vendor/profile').then((d) => { setProfile(d.profile); setVehicles(d.vehicles || []); if (d.profile) setPf((x) => ({ ...x, legal_name: d.profile.legal_name, phone: d.profile.phone, state: d.profile.state, city: d.profile.city, lga: d.profile.lga })); }).catch((e) => notify(e.message, 'err'));
-  useEffect(() => { if (user) load(); }, [user]);
+  const loadTeam = () => api('vendor/team').then((d) => setTeam(d.members || [])).catch(() => {});
+  useEffect(() => { if (user) { load(); loadTeam(); } }, [user]);
   if (!user) return <main className="wrap"><div className="card">Please <a href="#/register">register/sign in</a> as a vendor.</div></main>;
-  const up = async (e, kind, visibility) => { const f = e.target.files[0]; if (!f) return; setBusy('Uploading…');
-    try { const m = await uploadFile(f, kind, visibility); if (kind === 'photo') setMediaIds((x) => [...x, m.media_id]); if (kind === 'document') setDocIds((x) => [...x, m.media_id]); notify(`Uploaded ✓ (${visibility})`); } catch (err2) { notify(err2.message, 'err'); } setBusy(''); };
+  const up = async (e, kind, visibility) => { const files = [...(e.target.files || [])]; if (!files.length) return; setBusy(`Uploading ${files.length}…`);
+    try { for (const f of files) { const m = await uploadFile(f, kind, visibility); if (kind === 'photo') setMediaIds((x) => [...x, m.media_id]); if (kind === 'document') setDocIds((x) => [...x, m.media_id]); } notify(`Uploaded ${files.length} file(s) ✓ (${visibility})`); } catch (err2) { notify(err2.message, 'err'); } setBusy(''); e.target.value=''; };
   return (<main className="wrap"><h1>Vendor portal</h1>
     <div className="card"><h3>Vendor profile — status: <Badge tone={profile?.status === 'approved' ? 'ok' : 'warn'}>{profile?.status || 'not created'}</Badge></h3>
       <div className="form-grid">
@@ -375,16 +413,21 @@ function Vendor({ user, notify }) {
       <button className="btn" onClick={async () => { try { await post('vendor/profile', pf); notify('Profile saved ✓ (staff approval required before publication)'); load(); } catch (e) { notify(e.message, 'err'); } }}>Save profile</button>
       <p className="muted small">Full account numbers are never stored — only last 4. Bank ownership is verified by staff before first settlement; changes need dual approval.</p></div>
 
+    <div className="card"><h3>👥 Dealer Team</h3><p className="muted">Invite staff to manage stock with you (dealer accounts).</p>
+      <div className="row wrap"><input placeholder="Staff email" value={invite.email} onChange={(e) => setInvite({ ...invite, email: e.target.value })} /><input placeholder="Staff name" value={invite.display_name} onChange={(e) => setInvite({ ...invite, display_name: e.target.value })} />
+      <select value={invite.role_in_org} onChange={(e) => setInvite({ ...invite, role_in_org: e.target.value })}><option value="sales">Sales</option><option value="manager">Manager</option><option value="accounts">Accounts</option></select>
+      <button className="btn small" onClick={async () => { try { await post('vendor/team/invite', invite); notify('Team member added ✓'); setInvite({ email: '', display_name: '', role_in_org: 'sales' }); loadTeam(); } catch (e) { notify(e.message, 'err'); } }}>Add Team Member</button></div>
+      {team.map((m) => <p key={m.id}>👤 {m.display_name || m.email} · {m.role_in_org} · <Badge>{m.status}</Badge></p>)}</div>
     <div className="card"><h3>Submit a vehicle (third-party)</h3><p className="muted">Photos become public only after approval + publication. Documents stay private. Confidential minimum payout is staff-only.</p>
       <div className="form-grid">
-        {[['make','Make *'],['model','Model *'],['year','Year'],['trim','Trim'],['vin','VIN / chassis'],['engine_no','Engine no.'],['engine_size','Engine size'],['body_type','Body type'],['seating','Seats'],['drivetrain','Drivetrain'],['fuel','Fuel'],['transmission','Transmission'],['mileage','Mileage km'],['usage_category','Nigeria-used / Foreign-used'],['origin','Import origin'],['known_owners','Known owners'],['service_history','Service history'],['accident_history','Accident/flood history'],['repainting','Repainting'],['repairs','Repairs'],['known_faults','Known faults'],['inspection_location','Inspection location'],['asking_price_naira','Asking price ₦ *'],['min_payout_naira','Confidential min payout ₦ (private)'],['lga','LGA']].map(([k, label]) => (
+        {[['make','Make *'],['model','Model *'],['year','Year'],['trim','Trim'],['vin','VIN / chassis'],['engine_no','Engine no.'],['engine_size','Engine size'],['body_type','Body type'],['seating','Seats'],['drivetrain','Drivetrain'],['fuel','Fuel'],['transmission','Transmission'],['mileage','Mileage km'],['usage_category','Nigeria-used / Foreign-used'],['origin','Import origin'],['known_owners','Known owners'],['service_history','Service history'],['accident_history','Accident/flood history'],['repainting','Repainting'],['repairs','Repairs'],['known_faults','Known faults'],['inspection_location','Inspection location'],['asking_price_naira','Asking price ₦ *'],['min_payout_naira','Confidential min payout ₦ (private)'],['lga','LGA'],['video_url','Walkaround video URL (MP4/YouTube)']].map(([k, label]) => (
           <label key={k}>{label}<input value={vf[k] || ''} onChange={(e) => setVf({ ...vf, [k]: e.target.value })} /></label>))}
       </div>
       <label>Public description<textarea rows={2} value={vf.description_public} onChange={(e) => setVf({ ...vf, description_public: e.target.value })} /></label>
       <label className="check"><input type="checkbox" checked={vf.spare_key} onChange={(e) => setVf({ ...vf, spare_key: e.target.checked })} /> Spare key available</label>
       <label className="check"><input type="checkbox" checked={vf.negotiable} onChange={(e) => setVf({ ...vf, negotiable: e.target.checked })} /> Price negotiable</label>
-      <div className="row wrap"><label>Public photos<input type="file" accept="image/*" onChange={(e) => up(e, 'photo', 'public')} /></label>
-        <label>Authority document (private)<input type="file" accept="image/*" onChange={(e) => up(e, 'document', 'private')} /></label><span>{busy}</span></div>
+      <div className="row wrap"><label>Public photos (select many)<input type="file" accept="image/*" multiple onChange={(e) => up(e, 'photo', 'public')} /></label>
+        <label>Authority documents (private)<input type="file" accept="image/*" multiple onChange={(e) => up(e, 'document', 'private')} /></label><span>{busy}</span><span className="muted">{mediaIds.length} photo(s) + {docIds.length} doc(s) attached to next draft</span></div>
       <p className="muted small">Authority/ownership document uploads attach to this draft on save and satisfy the document step of the publication gate for staff review.</p>
       <button className="btn" onClick={async () => { try { const d = await post('vendor/vehicles', { ...vf, media_ids: [...mediaIds, ...docIds] }); notify(`Draft created ✓ ${d.vin_check_advisory === false ? '(VIN check-digit advisory failed — staff will verify physically)' : ''}`); setMediaIds([]); setDocIds([]); load(); } catch (e) { notify(e.message, 'err'); } }}>Save draft</button>
       <button className="btn secondary" onClick={async () => { notify('Save the draft first, then use Submit on the vehicle row below.'); }}>How to submit ↓</button></div>
@@ -392,7 +435,8 @@ function Vendor({ user, notify }) {
     <h2>My vehicles</h2>
     {vehicles.map((v) => <div className="card" key={v.id}><div className="row between"><span><strong>{v.year} {v.make} {v.model}</strong> <Badge>{v.status.replaceAll('_', ' ')}</Badge><br /><span className="muted">{naira(v.asking_price_kobo)} · {v.city} · min payout (private): {v.min_payout_kobo ? naira(v.min_payout_kobo) : '—'}</span></span>
       <span className="row">
-        {v.status === 'draft' && <button className="btn small" onClick={async () => { await post(`vendor/vehicles/${v.id}/submit`); notify('Submitted for inspection scheduling'); load(); }}>Submit</button>}
+        {v.status !== 'published' && v.status !== 'sold' && <button className="btn small accent" onClick={async () => { try { await post(`vendor/vehicles/${v.id}/publish`); notify('🎉 Your car is now LIVE on the website!'); } catch (e) { await post(`vendor/vehicles/${v.id}/submit`).catch(()=>{}); notify('Submitted — our team will inspect & publish it.'); } load(); }}>Publish Now</button>}
+        {v.status === 'draft' && <button className="btn small secondary" onClick={async () => { await post(`vendor/vehicles/${v.id}/submit`); notify('Submitted for inspection scheduling'); load(); }}>Submit for Inspection</button>}
         <button className="btn small secondary" onClick={async () => { await post(`vendor/vehicles/${v.id}/availability`, { result: 'available', source: 'vendor_portal' }); notify('✓ Availability reconfirmed ' + new Date().toLocaleString()); load(); }}>Confirm still available</button>
         <button className="btn small secondary" onClick={async () => { await post(`vendor/vehicles/${v.id}/availability`, { result: 'sold', source: 'vendor_portal' }); notify('Marked sold (staff will verify & close listing)'); load(); }}>Mark sold</button>
       </span></div></div>)}
@@ -418,6 +462,7 @@ function Inspector({ user, notify }) {
         <label>Diagnostic notes<textarea rows={2} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="OBD codes, measurements…" /></label>
         <label>Limitations<textarea rows={2} value={limit} onChange={(e) => setLimit(e.target.value)} placeholder="What was NOT checked and why — shown in summary" /></label>
         <label>Outcome<select value={outcome} onChange={(e) => setOutcome(e.target.value)}><option value="pass">Pass</option><option value="pass_with_observations">Pass with observations</option><option value="further_inspection">Further inspection required</option><option value="fail">Fail</option></select></label>
+        <label>📸 Inspection evidence photo (attached to this vehicle)<input type="file" accept="image/*" onChange={async (e) => { const f = e.target.files[0]; if (!f) return; try { await uploadFile(f, 'photo', 'private', cur.vehicle.id); notify('Evidence photo saved ✓'); } catch (err2) { notify(err2.message, 'err'); } }} /></label>
         <button className="btn" onClick={async () => { try { await post(`inspections/${cur.inspection.id}/submit`, { checklist: vals, odometer: odo, outcome, diagnostic_notes: notes, limitations: limit, location_text: cur.vehicle.city }); notify('Report submitted ✓ A listing manager must review it — you cannot approve your own report.'); setCur(null); load(); } catch (e) { notify(e.message, 'err'); } }}>Submit report</button>
         <p className="muted small">Evidence photos: ask the vendor/ops to attach public photos, or note filenames in diagnostic notes for MVP-1. Report language is point-in-time observed condition only.</p></>}
     </div>}
@@ -430,20 +475,20 @@ function Admin({ user, notify }) {
   const tell = (m) => { setMsg(m); notify(m); };
   const loadAll = async () => {
     const g = async (p) => { try { return await api(p); } catch { return {}; } };
-    const [kpis, vehicles, deals, vendors, cases, verifs, fin, auditE, insps, leadsD] = await Promise.all([
-      g('admin/kpis'), g('admin/vehicles'), g('admin/deals'), g('admin/vendors'), g('admin/cases'), g('admin/verifications'), g('admin/finance/summary'), g('admin/audit').catch(() => ({})), g('admin/inspectors'), g('admin/leads')]);
-    setData({ kpis: kpis || {}, vehicles: vehicles.vehicles || [], deals: deals.deals || [], vendors: vendors.vendors || [], cases: cases.cases || [], verifications: verifs.verifications || [], fin: fin.deals || [], finTotals: fin.ledger_totals || [], audit: (auditE && auditE.events) || [], inspectors: (insps && insps.inspectors) || [], leads: (leadsD && leadsD.leads) || [] });
+    const [kpis, vehicles, deals, vendors, cases, verifs, fin, auditE, insps, leadsD, usersD, metaD] = await Promise.all([
+      g('admin/kpis'), g('admin/vehicles'), g('admin/deals'), g('admin/vendors'), g('admin/cases'), g('admin/verifications'), g('admin/finance/summary'), g('admin/audit').catch(() => ({})), g('admin/inspectors'), g('admin/leads'), g('admin/users'), api('public/meta')]);
+    setData({ kpis: kpis || {}, vehicles: vehicles.vehicles || [], deals: deals.deals || [], vendors: vendors.vendors || [], cases: cases.cases || [], verifications: verifs.verifications || [], fin: fin.deals || [], finTotals: fin.ledger_totals || [], audit: (auditE && auditE.events) || [], inspectors: (insps && insps.inspectors) || [], leads: (leadsD && leadsD.leads) || [], users: (usersD && usersD.users) || [], zones: (metaD && metaD.zones) || [], settlements: fin.settlements || [], payments: fin.payments || [] });
   };
   useEffect(() => { if (user) loadAll().catch(() => {}); }, [user, tab]);
   if (!user) return <main className="wrap"><div className="card">Sign in (staff). Demo: admin@demo.local / Demo1234!</div></main>;
   const act = async (fn, ok) => { try { await fn(); tell(ok || 'Done ✓'); loadAll(); } catch (e) { tell(e.message); } };
-  const tabs = ['overview','leads','vehicles','vendors','deals','finance','cases','verifications','audit'];
+  const tabs = ['overview','leads','vehicles','vendors','deals','finance','cases','verifications','users','zones','audit'];
   return (<main className="wrap wide"><h1>Admin console — {user.role}</h1>
     <div className="row wrap tabs">{tabs.map((t) => <button key={t} className={tab === t ? 'btn small' : 'btn small secondary'} onClick={() => setTab(t)}>{t}</button>)}</div>
     {msg && <p className="msg">{msg}</p>}
     {tab === 'overview' && <div className="kpis">{Object.entries(data.kpis || {}).map(([k, v]) => <div className="card kpi" key={k}><span>{v}</span><label>{k.replaceAll('_', ' ')}</label></div>)}
       <div className="card"><strong>Launch scope reminder:</strong> Port Harcourt pilot (5–10 vendors, 20–30 inspected vehicles). Payment custody/escrow is BLOCKED until written bank/provider + legal confirmation — this console orchestrates approvals only.</div></div>}
-    {tab === 'leads' && <><h2>Sales leads (website enquiries)</h2>{(data.leads||[]).map((l) => <div className="card" key={l.id}><strong>{l.ref}</strong> · {l.name} · <a href={'tel:'+l.phone}>{l.phone}</a> · <Badge>{l.type}</Badge><p>{l.make ? `${l.make} ${l.model} — ` : ''}{l.message}</p><span className="muted">{fmtDate(l.created_at)} · {l.status}</span></div>)}{(data.leads||[]).length===0 && <div className="card">No leads yet — enquiries from the website will appear here.</div>}</>}
+    {tab === 'leads' && <><h2>Sales Leads — website enquiries</h2>{(data.leads||[]).map((l) => <LeadRow key={l.id} l={l} act={act} />)}{(data.leads||[]).length===0 && <div className="card">No leads yet — enquiries from the website will appear here.</div>}</>}
     {tab === 'vehicles' && <><h2>Vehicles & publication gate</h2>
       {data.vehicles.map((v) => <div className="card" key={v.id}><strong>{v.year} {v.make} {v.model}</strong> <Badge>{v.status.replaceAll('_', ' ')}</Badge> <Badge tone="info">{v.ownership_type}</Badge>
         <div className="muted">{naira(v.asking_price_kobo)} · {v.city} · vendor: {v.vendor_org_id || 'company'} · min payout: {v.min_payout_kobo ? naira(v.min_payout_kobo) : '—'} (staff-only)</div>
@@ -460,10 +505,17 @@ function Admin({ user, notify }) {
       <span className="row"><button className="btn small" onClick={() => act(() => post(`admin/vendors/${v.id}`, { status: 'approved', bank_verified: true }), 'Vendor approved + bank marked verified')}>Approve vendor</button>
       <button className="btn small secondary" onClick={() => act(() => post(`admin/vendors/${v.id}`, { status: 'suspended' }), 'Suspended')}>Suspend</button></span></div>)}</>}
     {tab === 'deals' && <><h2>Deal inbox</h2>{data.deals.map((d) => <DealRow key={d.id} d={d} act={act} tell={tell} />)}{data.deals.length === 0 && <div className="card">No deals yet.</div>}</>}
-    {tab === 'finance' && <FinanceTab user={user} fin={data.fin} totals={data.finTotals} act={act} tell={tell} />}
+    {tab === 'finance' && <FinanceTab user={user} fin={data.fin} totals={data.finTotals} settlements={data.settlements} payments={data.payments} act={act} tell={tell} />}
     {tab === 'cases' && <><h2>Support / dispute cases</h2><CaseForm act={act} />{data.cases.map((c) => <div className="card" key={c.id}><strong>{c.type}</strong> · {c.status} · {c.severity}<p>{c.summary}</p><p className="muted">{c.evidence_note} {c.resolution}</p></div>)}</>}
     {tab === 'verifications' && <><h2>Level-2 manual verifications</h2>{data.verifications.map((v) => <div className="card row between" key={v.id}><span>{v.display_name} ({v.email}) · {v.status}<br /><span className="muted">{fmtDate(v.created_at)} · {v.provider}</span></span>
       <span className="row"><button className="btn small" onClick={() => act(() => post(`admin/verifications/${v.id}`, { decision: 'approve' }), 'Approved → Level 2')}>Approve</button><button className="btn small danger" onClick={() => act(() => post(`admin/verifications/${v.id}`, { decision: 'reject' }), 'Rejected')}>Reject</button></span></div>)}{data.verifications.length === 0 && <div className="card">None submitted.</div>}</>}
+    {tab === 'users' && <><h2>Users & Roles</h2>{data.users.map((u) => <div className="card row between" key={u.id}><span><strong>{u.display_name || u.email}</strong> ({u.role}) · {u.email} · {u.status}{u.totp_enabled ? ' · MFA on' : ''}</span>
+      <span className="row wrap"><select defaultValue={u.role} id={'role-'+u.id}>{['buyer','vendor_individual','dealer_owner','dealer_staff','inspector','listing_manager','operations','finance','support','auditor','super_admin'].map((r) => <option key={r}>{r}</option>)}</select>
+      <button className="btn small secondary" onClick={() => act(() => post(`admin/users/${u.id}`, { role: document.getElementById('role-'+u.id).value }), 'Role updated ✓')}>Save Role</button>
+      <button className="btn small danger" onClick={() => act(() => post(`admin/users/${u.id}`, { status: u.status === 'active' ? 'suspended' : 'active' }), 'User status updated ✓')}>{u.status === 'active' ? 'Suspend' : 'Activate'}</button></span></div>)}
+      {data.users.length===0 && <div className="card">User management is available to super admins.</div>}</>}
+    {tab === 'zones' && <><h2>Service Zones</h2>{(data.zones||[]).map((z) => <div className="card row between" key={z.id}><span><strong>{z.city}, {z.state}</strong> {z.lga && `· ${z.lga}`}<br /><span className="muted">{z.capacity_note}</span></span><Badge tone={z.tier==='active'?'ok':z.tier==='partner'?'info':'warn'}>{z.tier}</Badge></div>)}
+      <ZoneForm act={act} /></>}
     {tab === 'audit' && <><h2>Audit log (append-only)</h2><div className="card"><table className="table"><thead><tr><th>When</th><th>Actor</th><th>Action</th><th>Entity</th></tr></thead><tbody>
       {data.audit.map((a) => <tr key={a.id}><td>{fmtDate(a.created_at)}</td><td>{a.actor_id || 'system'}</td><td>{a.action}</td><td>{a.entity_type} {a.entity_id}</td></tr>)}</tbody></table>
       {data.audit.length === 0 && <p className="muted">No events visible to your role (super_admin/auditor only), or none yet.</p>}</div></>}
@@ -486,10 +538,49 @@ function DealRow({ d, act, tell }) {
       </div>
       <button className="btn small" onClick={() => act(() => post(`admin/deals/${d.id}/commercial-lock`, lock), 'Commercial terms locked ✓')}>Lock terms</button>
       <button className="btn small secondary" onClick={async () => { try { const r = await post(`admin/deals/${d.id}/payment-intents`, { purpose: 'vehicle_purchase' }); tell('Payment intent created ✓ ID: ' + r.payment_id + ' — Finance: confirm with bank/provider reference, then reconcile.'); } catch (e) { tell(e.message); } }}>Create payment intent</button>
-      <p className="muted small">After locking: Finance confirms provider/bank reference on the payment, then reconciles. The app never holds the money.</p></details>
+      <p className="muted small">After locking: Finance confirms provider/bank reference on the payment, then reconciles.</p></details>
+    <div className="row wrap">
+      <button className="btn small secondary" onClick={() => act(() => post(`admin/deals/${d.id}/settle`, {}), 'Settlement prepared — Finance tab to approve & complete')}>Prepare Settlement</button>
+      <HandoverBox dealId={d.id} act={act} />
+      <DealMessages dealId={d.id} act={act} />
+    </div>
   </div>);
 }
-function FinanceTab({ user, fin, totals, act, tell }) {
+function LeadRow({ l, act }) {
+  return (<div className="card"><div className="row between wrap"><span><strong>{l.ref}</strong> · {l.name} · <a href={'tel:' + l.phone}><strong>📞 {l.phone}</strong></a> <Badge>{l.type}</Badge> <Badge tone={l.status==='new'?'warn':'ok'}>{l.status}</Badge></span>
+    <span className="row wrap">
+      {l.vehicle_id && <button className="btn small accent" onClick={() => act(() => post(`admin/leads/${l.id}/convert`, {}), '✓ Converted to a deal — see Deals tab')}>Convert to Deal</button>}
+      <button className="btn small secondary" onClick={() => act(() => post(`admin/leads/${l.id}/status`, { status: 'contacted' }), 'Marked contacted ✓')}>Mark Contacted</button>
+      <button className="btn small secondary" onClick={() => act(() => post(`admin/leads/${l.id}/status`, { status: 'qualified' }), 'Marked qualified ✓')}>Qualify</button>
+      <button className="btn small danger" onClick={() => act(() => post(`admin/leads/${l.id}/status`, { status: 'closed' }), 'Lead closed')}>Close</button>
+    </span></div>
+    <p>{l.make ? <strong>{l.make} {l.model} — </strong> : null}{l.message}</p><span className="muted">{fmtDate(l.created_at)}</span></div>);
+}
+function ZoneForm({ act }) {
+  const [z, setZ] = useState({ state: 'Rivers', city: '', lga: '', tier: 'listing_only', capacity_note: '' });
+  return (<div className="card"><h3>Add / update zone</h3><div className="form-grid">
+    <label>State<input value={z.state} onChange={(e) => setZ({ ...z, state: e.target.value })} /></label>
+    <label>City<input value={z.city} onChange={(e) => setZ({ ...z, city: e.target.value })} /></label>
+    <label>LGA<input value={z.lga} onChange={(e) => setZ({ ...z, lga: e.target.value })} /></label>
+    <label>Tier<select value={z.tier} onChange={(e) => setZ({ ...z, tier: e.target.value })}><option value="active">Active (inspection)</option><option value="partner">Partner</option><option value="listing_only">Listing only</option></select></label>
+    <label>Note<input value={z.capacity_note} onChange={(e) => setZ({ ...z, capacity_note: e.target.value })} /></label></div>
+    <button className="btn small" onClick={() => act(() => post('admin/zones', z), 'Zone saved ✓')}>Save Zone</button></div>);
+}
+function HandoverBox({ dealId, act }) {
+  const [b, setB] = useState(true); const [v, setV] = useState(true);
+  return (<span className="row wrap"><label className="check"><input type="checkbox" checked={b} onChange={(e) => setB(e.target.checked)} /> Buyer signed</label>
+    <label className="check"><input type="checkbox" checked={v} onChange={(e) => setV(e.target.checked)} /> Vendor signed</label>
+    <button className="btn small" onClick={() => act(() => post(`admin/deals/${dealId}/handover`, { complete: true, signed_buyer: b, signed_vendor: v, odometer: 0, checklist: { keys: true, documents: true, accessories: true } }), '🎉 Handover complete — deal completed!')}>Complete Handover</button></span>);
+}
+function DealMessages({ dealId, act }) {
+  const [open, setOpen] = useState(false); const [msgs, setMsgs] = useState([]); const [txt, setTxt] = useState('');
+  const load = () => api('deals/' + dealId).then((d) => setMsgs(d.messages || [])).catch(() => {});
+  if (!open) return <button className="btn small secondary" onClick={() => { setOpen(true); load(); }}>💬 Messages</button>;
+  return (<span className="deal-msgs">{msgs.map((m) => <span key={m.id} className="db-msg">{m.visibility === 'internal' ? '🔒 ' : ''}{m.body}</span>)}
+    <span className="row"><input placeholder="Message buyer…" value={txt} onChange={(e) => setTxt(e.target.value)} /><button className="btn tiny" onClick={async () => { await post(`deals/${dealId}/messages`, { body: txt, visibility: 'buyer_visible' }); setTxt(''); load(); }}>Send</button>
+    <button className="btn tiny secondary" onClick={() => setOpen(false)}>Close</button></span></span>);
+}
+function FinanceTab({ user, fin, totals, settlements = [], payments = [], act, tell }) {
   const [led, setLed] = useState({ account: 'direct_expense', amount_naira: '', direction: 'out', memo: '', deal_id: '', period: '' });
   const [alloc, setAlloc] = useState({ period_label: '', profit_base_naira: '', rate_bps: 2000, split_a_bps: 5000 });
   const [payId, setPayId] = useState(''); const [payRef, setPayRef] = useState('');
@@ -513,6 +604,14 @@ function FinanceTab({ user, fin, totals, act, tell }) {
       <label>Profit pool ₦<input value={alloc.profit_base_naira} onChange={(e) => setAlloc({ ...alloc, profit_base_naira: e.target.value })} /></label></div>
       <button className="btn small" onClick={() => act(async () => { const d = await post('admin/finance/allocations', alloc); tell(`Proposed: combined ${naira(d.combined_kobo)} (A ${naira(d.a_kobo)} / B ${naira(d.b_kobo)} at placeholder split). A second finance approver must approve — IDs in audit.`); }, 'Allocation proposed')}>Propose allocation</button>
       <p className="muted small">20% is never 20% of selling price. Individual split/equity stay placeholders until the signed partner agreement defines the pool.</p></div>
+    <div className="card"><h3>Settlements</h3>{settlements.map((s) => <div className="row between wrap" key={s.id}><span>Vendor payout <strong>{naira(s.vendor_payable_kobo)}</strong> · fee {naira(s.company_fee_kobo)} · <Badge>{s.status}</Badge></span>
+      <span className="row">{s.status==='prepared' && <button className="btn small" onClick={() => act(() => post(`admin/settlements/${s.id}/approve`, {}), 'Settlement approved ✓')}>Approve</button>}
+      {s.status==='approved' && <button className="btn small accent" onClick={() => act(() => post(`admin/settlements/${s.id}/complete`, { provider_ref: prompt('Bank settlement reference') || '' }), 'Settlement completed ✓')}>Complete with Bank Ref</button>}</span></div>)}
+      {settlements.length===0 && <p className="muted">No settlements yet — prepare one from a deal after payment is confirmed & reconciled.</p>}</div>
+    <div className="card"><h3>Payments & Refunds</h3>{payments.map((pm) => <div className="row between wrap" key={pm.id}><span>{naira(pm.amount_kobo)} · <Badge>{pm.status}</Badge> <span className="muted">{pm.provider_ref || ''}</span></span>
+      <span className="row">{['provider_confirmed','reconciled','settled'].includes(pm.status) && <button className="btn small danger" onClick={() => act(() => post(`admin/payments/${pm.id}/refund`, { reason: 'customer_request', provider_ref: prompt('Refund bank reference') || 'REFUND' }), 'Refund initiated ✓')}>Refund</button>}
+      {pm.status==='refund_pending' && <button className="btn small" onClick={() => act(() => post(`admin/payments/${pm.id}/refund-complete`, { provider_ref: prompt('Completion reference') || 'REFUND' }), 'Refund completed ✓')}>Complete Refund</button>}</span></div>)}
+      {payments.length===0 && <p className="muted">No payment intents yet.</p>}</div>
     <div className="card"><h3>Exports</h3><a className="btn secondary" href="/api/v1/admin/export/deals.csv">⬇ Export deals CSV (logged)</a></div>
   </>);
 }
@@ -533,7 +632,7 @@ function SiteFooter() {
       <div><h4>Popular Makes</h4><a href="#/">Toyota</a><a href="#/">Honda</a><a href="#/">Lexus</a><a href="#/">Mercedes-Benz</a></div>
       <div><h4>Visit Our Showroom</h4><p>📍 Aba Road, Port Harcourt<br />Rivers State, Nigeria</p><p>📞 <a href={PHONE_LINK}>{PHONE_DISPLAY}</a><br />🕗 Mon–Sat: 8:00am – 7:00pm</p></div>
     </div>
-    <div className="footer-bottom wrap"><span>© {new Date().getFullYear()} {BRAND}. All rights reserved.</span><span className="muted-light">Prototype sample — photos & stock shown for demonstration.</span></div>
+    <div className="footer-bottom wrap"><span>© {new Date().getFullYear()} {BRAND}. All rights reserved.</span></div>
   </footer>);
 }
 function App() {
@@ -572,4 +671,5 @@ function App() {
     {portal && <footer className="portal-foot">© {new Date().getFullYear()} {BRAND} — Client Portal</footer>}
   </div>);
 }
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
 createRoot(document.getElementById('root')).render(<App />);

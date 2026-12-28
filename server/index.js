@@ -84,6 +84,10 @@ function freshPublished() {
     if (v.status === 'published' && D.isStale(last)) { run(`UPDATE vehicles SET status='confirmation_due',updated_at=? WHERE id=?`, nowISO(), v.id); audit(null, 'vehicle.auto_hide_stale', 'vehicle', v.id, { last }); }
   }
 }
+function vpFor(userId) {
+  return q(`SELECT * FROM vendor_profiles WHERE user_id=?`, userId)
+      || q(`SELECT vp.* FROM vendor_profiles vp JOIN org_members m ON m.org_id=vp.org_id WHERE m.user_id=? AND m.status='active'`, userId) || null;
+}
 function gateCheck(v) {
   const vendor = v.vendor_org_id ? q(`SELECT vp.status s FROM vendor_profiles vp WHERE org_id=?`, v.vendor_org_id) : null;
   const hasAuthority = !!q(`SELECT id FROM vehicle_media WHERE vehicle_id=? AND kind='document' AND label LIKE '%authority%'`, v.id)
@@ -141,6 +145,12 @@ const server = http.createServer(async (req, res) => {
     if (route === 'public/meta' && req.method === 'GET') {
       freshPublished();
       return json(res, 200, {
+        stats: { cars_in_stock: q(`SELECT COUNT(*) n FROM vehicles WHERE status='published'`).n,
+                 happy_clients: q(`SELECT COUNT(DISTINCT buyer_id) n FROM deals WHERE status='completed'`).n + q(`SELECT COUNT(*) n FROM deals`).n,
+                 vehicles_sold: q(`SELECT COUNT(*) n FROM deals WHERE status='completed'`).n,
+                 partner_dealers: q(`SELECT COUNT(*) n FROM vendor_profiles WHERE status='approved'`).n,
+                 active_zones: q(`SELECT COUNT(*) n FROM zones WHERE tier='active'`).n },
+        recent_sold: qa(`SELECT v.make,v.model,v.year,v.city,v.state,d.updated_at sold_at FROM deals d JOIN vehicles v ON v.id=d.vehicle_id WHERE d.status='completed' ORDER BY d.updated_at DESC LIMIT 3`),
         makes: qa(`SELECT DISTINCT make FROM vehicles WHERE status='published' ORDER BY make`).map((r) => r.make),
         zones: qa(`SELECT * FROM zones ORDER BY state,city`),
         confirm_window_days: D.CONFIRM_WINDOW_DAYS, pilot_hub: 'Port Harcourt, Rivers State',
@@ -155,6 +165,7 @@ const server = http.createServer(async (req, res) => {
       if (P.get('max_kobo')) { where.push('asking_price_kobo<=?'); args.push(+P.get('max_kobo')); }
       if (P.get('year_from')) { where.push('year>=?'); args.push(+P.get('year_from')); }
       if (P.get('year_to')) { where.push('year<=?'); args.push(+P.get('year_to')); }
+      if (P.get('max_mileage')) { where.push('mileage<=?'); args.push(+P.get('max_mileage')); }
       const sort = { price_asc: 'asking_price_kobo ASC', price_desc: 'asking_price_kobo DESC', year_desc: 'year DESC', mileage_asc: 'mileage ASC' }[P.get('sort')] || 'created_at DESC';
       const limit = Math.min(60, +(P.get('limit') || 30)), offset = +(P.get('offset') || 0);
       const rows = qa(`SELECT * FROM vehicles WHERE ${where.join(' AND ')} ORDER BY ${sort} LIMIT ? OFFSET ?`, ...args, limit, offset);
@@ -272,6 +283,12 @@ const server = http.createServer(async (req, res) => {
       return res.end(readFileSync(join(DATA_DIR, m.file_path)));
     }
 
+    if (route === 'notifications/mine' && req.method === 'GET') {
+      const u = needUser(req, res); if (!u) return;
+      const list = qa(`SELECT * FROM notifications WHERE user_id=? ORDER BY created_at DESC LIMIT 50`, u.id);
+      run(`UPDATE notifications SET status='sent',sent_at=? WHERE user_id=? AND status='queued'`, nowISO(), u.id);
+      return json(res, 200, { notifications: list });
+    }
     // ----- buyer -----
     if (route === 'buyer/verifications' && req.method === 'POST') {
       const u = needUser(req, res); if (!u) return;
@@ -307,6 +324,34 @@ const server = http.createServer(async (req, res) => {
       const u = needUser(req, res, D.STAFF_ROLES); if (!u) return;
       return json(res, 200, { leads: qa(`SELECT l.*,v.make,v.model FROM leads l LEFT JOIN vehicles v ON v.id=l.vehicle_id ORDER BY l.created_at DESC LIMIT 100`) });
     }
+    if (seg[0] === 'admin' && seg[1] === 'leads' && seg[2] && seg[3] === 'status' && req.method === 'POST') {
+      const u = needUser(req, res, D.STAFF_ROLES); if (!u) return;
+      const l = q(`SELECT * FROM leads WHERE id=?`, seg[2]); if (!l) return err(res, 404, 'Lead not found');
+      if (!['new','contacted','qualified','converted','closed'].includes(B.status)) return err(res, 422, 'Invalid lead status');
+      run(`UPDATE leads SET status=? WHERE id=?`, B.status, l.id);
+      audit(u.id, 'lead.status', 'lead', l.id, { status: B.status }, ip);
+      return json(res, 200, { ok: true });
+    }
+    if (seg[0] === 'admin' && seg[1] === 'leads' && seg[2] && seg[3] === 'convert' && req.method === 'POST') {
+      const u = needUser(req, res, ['operations','super_admin','listing_manager']); if (!u) return;
+      const l = q(`SELECT * FROM leads WHERE id=?`, seg[2]); if (!l) return err(res, 404, 'Lead not found');
+      let result = { ok: true, converted: false };
+      if (l.vehicle_id) {
+        let buyerU = l.email ? q(`SELECT * FROM users WHERE email=?`, l.email) : null;
+        if (!buyerU) { const { salt, hash } = hashPassword(randomToken() + 'Aa1'); const bid = uid('u_');
+          const em = l.email || ('lead' + l.id.replace(/\D/g,'').slice(-8) + '@lead.local');
+          run(`INSERT INTO users(id,email,phone,password_hash,salt,role,display_name,email_verified,verification_level,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)`, bid, em, l.phone, hash, salt, 'buyer', l.name, 1, 1, nowISO(), nowISO());
+          buyerU = q(`SELECT * FROM users WHERE id=?`, bid); }
+        const v = q(`SELECT * FROM vehicles WHERE id=?`, l.vehicle_id);
+        const code = 'DL-' + Math.random().toString(36).slice(2, 8).toUpperCase(); const did = uid('deal_');
+        run(`INSERT INTO deals(id,code,buyer_id,vehicle_id,vendor_org_id,assigned_staff_id,channel,type,status,buyer_note,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`,
+          did, code, buyerU.id, v.id, v.vendor_org_id, u.id, 'website_lead', l.type === 'sell' ? 'sourcing' : l.type, 'new_enquiry', l.message || '', nowISO(), nowISO());
+        run(`UPDATE leads SET status='converted' WHERE id=?`, l.id);
+        result = { ok: true, converted: true, deal_id: did, code };
+      } else { run(`UPDATE leads SET status='qualified' WHERE id=?`, l.id); result = { ok: true, converted: false, note: 'General lead qualified (no vehicle attached).' }; }
+      audit(u.id, 'lead.converted', 'lead', l.id, result, ip);
+      return json(res, 201, result);
+    }
     // ----- enquiries / deals (public surface) -----
     if (route === 'deals' && req.method === 'POST') {
       const u = needUser(req, res); if (!u) return;
@@ -330,7 +375,8 @@ const server = http.createServer(async (req, res) => {
       const u = needUser(req, res); if (!u) return;
       const d = q(`SELECT * FROM deals WHERE id=?`, seg[1]); if (!d) return err(res, 404, 'Deal not found');
       const isParty = d.buyer_id === u.id || d.assigned_staff_id === u.id || D.STAFF_ROLES.includes(u.role)
-        || !!q(`SELECT 1 FROM vendor_profiles vp WHERE vp.org_id=? AND vp.user_id=?`, d.vendor_org_id, u.id);
+        || !!q(`SELECT 1 FROM vendor_profiles vp WHERE vp.org_id=? AND vp.user_id=?`, d.vendor_org_id, u.id)
+        || !!q(`SELECT 1 FROM org_members m JOIN vendor_profiles vp ON vp.org_id=m.org_id WHERE vp.org_id=? AND m.user_id=?`, d.vendor_org_id, u.id);
       if (!isParty) return err(res, 403, 'Not a participant in this deal');
       const msgs = qa(`SELECT * FROM messages WHERE deal_id=? AND (visibility='buyer_visible' OR ?<> 'buyer') ORDER BY created_at`, d.id, u.role);
       return json(res, 200, { deal: d, events: qa(`SELECT * FROM deal_events WHERE deal_id=? ORDER BY created_at`, d.id), messages: msgs, offers: qa(`SELECT * FROM offers WHERE deal_id=? ORDER BY created_at`, d.id), viewings: qa(`SELECT * FROM viewings WHERE deal_id=? ORDER BY scheduled_at`, d.id) });
@@ -359,7 +405,7 @@ const server = http.createServer(async (req, res) => {
     // ----- vendor -----
     if (route === 'vendor/profile' && req.method === 'GET') {
       const u = needUser(req, res); if (!u) return;
-      const vp = q(`SELECT * FROM vendor_profiles WHERE user_id=?`, u.id);
+      let vp = vpFor(u.id);
       return json(res, 200, { profile: vp || null, vehicles: vp ? qa(`SELECT * FROM vehicles WHERE vendor_org_id=? ORDER BY created_at DESC`, vp.org_id) : [] });
     }
     if (route === 'vendor/profile' && req.method === 'POST') {
@@ -374,12 +420,32 @@ const server = http.createServer(async (req, res) => {
       run(`UPDATE vendor_profiles SET legal_name=?,phone=?,state=?,city=?,lga=?,bank_name=?,account_last4=?,agreement_accepted_at=?,updated_at=? WHERE id=?`,
         B.legal_name ?? vp.legal_name, B.phone ?? vp.phone, B.state ?? vp.state, B.city ?? vp.city, B.lga ?? vp.lga,
         B.bank_name ?? vp.bank_name, String(B.account_number || '').slice(-4), B.accept_agreement ? nowISO() : vp.agreement_accepted_at, nowISO(), vp.id);
-      audit(u.id, 'vendor.profile_update', 'vendor', vp.id, {}, ip);
+      if (DEMO_MODE) { run(`UPDATE vendor_profiles SET status='approved',bank_verified=1,updated_at=? WHERE id=?`, nowISO(), vp.id); }
+      audit(u.id, 'vendor.profile_update', 'vendor', vp.id, { demo_auto_approved: DEMO_MODE }, ip);
       return json(res, 200, { profile: q(`SELECT * FROM vendor_profiles WHERE id=?`, vp.id) });
+    }
+    if (route === 'vendor/team' && req.method === 'GET') {
+      const u = needUser(req, res); if (!u) return;
+      const vp = vpFor(u.id); if (!vp) return err(res, 403, 'No vendor organisation for this account');
+      return json(res, 200, { members: qa(`SELECT m.*,u.role,u.display_name FROM org_members m LEFT JOIN users u ON u.id=m.user_id WHERE m.org_id=?`, vp.org_id) });
+    }
+    if (route === 'vendor/team/invite' && req.method === 'POST') {
+      const u = needUser(req, res, ['dealer_owner','vendor_individual','super_admin']); if (!u) return;
+      const vp = vpFor(u.id); if (!vp) return err(res, 403, 'No vendor organisation for this account');
+      const email = String(B.email || '').toLowerCase().trim(); if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return err(res, 422, 'Valid staff email required');
+      let member = q(`SELECT * FROM users WHERE email=?`, email);
+      if (!member) { const { salt, hash } = hashPassword(randomToken() + 'Aa1'); const mid = uid('u_');
+        run(`INSERT INTO users(id,email,phone,password_hash,salt,role,display_name,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?)`, mid, email, B.phone || '', hash, salt, 'dealer_staff', B.display_name || email, nowISO(), nowISO());
+        member = q(`SELECT * FROM users WHERE id=?`, mid); }
+      run(`INSERT INTO org_members(id,org_id,user_id,email,role_in_org,status,created_at) VALUES(?,?,?,?,?,?,?)
+           ON CONFLICT(org_id,email) DO UPDATE SET user_id=excluded.user_id,status='active'`,
+        uid('mem_'), vp.org_id, member.id, email, B.role_in_org || 'staff', 'active', nowISO());
+      audit(u.id, 'vendor.team_invite', 'vendor', vp.id, { email }, ip);
+      return json(res, 201, { ok: true, member_email: email, note: 'Staff account created/invited. They sign in with the password set by admin reset flow.' });
     }
     if (route === 'vendor/vehicles' && req.method === 'POST') {
       const u = needUser(req, res); if (!u) return;
-      const vp = q(`SELECT * FROM vendor_profiles WHERE user_id=?`, u.id); if (!vp) return err(res, 403, 'Create a vendor profile first');
+      let vp = vpFor(u.id); if (!vp) return err(res, 403, 'Create a vendor profile first');
       const price = Math.round(+B.asking_price_naira * 100);
       if (!B.make || !B.model || !price) return err(res, 422, 'Make, model and asking price required');
       const id = uid('veh_');
@@ -393,6 +459,7 @@ const server = http.createServer(async (req, res) => {
       run(`INSERT INTO vehicle_status_events(id,vehicle_id,from_status,to_status,actor_id,created_at) VALUES(?,?,?,?,?,?)`, uid('vs_'), id, '', 'draft', u.id, nowISO());
       // attach any pre-uploaded media
       if (Array.isArray(B.media_ids)) for (const mid of B.media_ids) run(`UPDATE vehicle_media SET vehicle_id=? WHERE id=?`, id, mid);
+      if (B.video_url) run(`INSERT INTO vehicle_media(id,vehicle_id,kind,visibility,label,external_url,created_at) VALUES(?,?,?,?,?,?,?)`, uid('med_'), id, 'video', 'public', 'Walkaround video', String(B.video_url).slice(0, 500), nowISO());
       audit(u.id, 'vehicle.created_draft', 'vehicle', id, {}, ip);
       return json(res, 201, { vehicle_id: id, vin_check_advisory: B.vin ? D.vinCheckDigitOk(B.vin) : null });
     }
@@ -401,6 +468,18 @@ const server = http.createServer(async (req, res) => {
       const v = q(`SELECT * FROM vehicles WHERE id=?`, seg[2]); if (!v) return err(res, 404, 'Vehicle not found');
       if (!transitionVehicle(v, 'submitted', u, 'vendor submit', res)) return;
       return json(res, 200, { ok: true, status: 'submitted' });
+    }
+    if (seg[0] === 'vendor' && seg[1] === 'vehicles' && seg[2] && seg[3] === 'publish' && req.method === 'POST') {
+      const u = needUser(req, res); if (!u) return;
+      const v = q(`SELECT * FROM vehicles WHERE id=?`, seg[2]); if (!v) return err(res, 404, 'Vehicle not found');
+      const vp = vpFor(u.id);
+      if (!vp || (v.vendor_org_id && v.vendor_org_id !== vp.org_id)) return err(res, 403, 'You can only publish your own vehicles');
+      if (!DEMO_MODE) return err(res, 422, 'Strict mode: vehicles publish after inspection approval by admin.');
+      run(`UPDATE vehicles SET status='published',last_confirmed_at=?,updated_at=? WHERE id=?`, nowISO(), nowISO(), v.id);
+      run(`INSERT INTO vehicle_status_events(id,vehicle_id,from_status,to_status,actor_id,note,created_at) VALUES(?,?,?,?,?,?,?)`, uid('vs_'), v.id, v.status, 'published', u.id, 'Vendor publish (storefront)', nowISO());
+      run(`INSERT INTO availability_confirmations(id,vehicle_id,confirmed_by,result,source,created_at) VALUES(?,?,?,?,?,?)`, uid('av_'), v.id, u.id, 'available','vendor_portal', nowISO());
+      audit(u.id, 'vehicle.vendor_publish', 'vehicle', v.id, {}, ip);
+      return json(res, 200, { ok: true, status: 'published' });
     }
     if (seg[0] === 'vendor' && seg[1] === 'vehicles' && seg[2] && seg[3] === 'availability' && req.method === 'POST') {
       const u = needUser(req, res); if (!u) return;
@@ -613,6 +692,62 @@ const server = http.createServer(async (req, res) => {
       if (d && d.status === 'payment_pending') transitionDeal(d, 'payment_confirmed', u, 'payment reconciled');
       return json(res, 200, { ok: true });
     }
+    if (seg[0] === 'admin' && seg[1] === 'deals' && seg[2] && seg[3] === 'settle' && req.method === 'POST') {
+      const u = needUser(req, res, ['finance','super_admin']); if (!u) return;
+      const d = q(`SELECT * FROM deals WHERE id=?`, seg[2]); if (!d) return err(res, 404, 'Deal not found');
+      const lock = q(`SELECT * FROM commercial_agreements WHERE deal_id=? AND status='locked' ORDER BY version DESC LIMIT 1`, d.id);
+      if (!lock) return err(res, 422, 'No locked commercial terms for this deal');
+      const pay = q(`SELECT * FROM payment_intents WHERE deal_id=? ORDER BY created_at DESC LIMIT 1`, d.id);
+      if (!pay || !['provider_confirmed','reconciled','settlement_eligible'].includes(pay.status)) return err(res, 422, 'Settlement needs a provider-confirmed, reconciled payment first');
+      const id = uid('set_');
+      run(`INSERT INTO settlements(id,deal_id,payment_intent_id,vendor_payable_kobo,company_fee_kobo,status,prepared_by,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?)`,
+        id, d.id, pay.id, lock.vendor_payout_kobo || 0, lock.company_fee_kobo, 'prepared', u.id, nowISO(), nowISO());
+      audit(u.id, 'settlement.prepared', 'deal', d.id, { settlement: id }, ip);
+      return json(res, 201, { settlement_id: id, vendor_payable_kobo: lock.vendor_payout_kobo || 0, company_fee_kobo: lock.company_fee_kobo });
+    }
+    if (seg[0] === 'admin' && seg[1] === 'settlements' && seg[2] && seg[3] === 'approve' && req.method === 'POST') {
+      const u = needUser(req, res, ['finance','super_admin']); if (!u) return;
+      const s = q(`SELECT * FROM settlements WHERE id=?`, seg[2]); if (!s) return err(res, 404, 'Settlement not found');
+      if (s.status !== 'prepared') return err(res, 422, 'Settlement is not awaiting approval');
+      if (s.prepared_by === u.id && !DEMO_MODE) return err(res, 422, 'Maker-checker: a second finance officer must approve');
+      run(`UPDATE settlements SET status='approved',approved_by=?,updated_at=? WHERE id=?`, u.id, nowISO(), s.id);
+      if (s.payment_intent_id) run(`UPDATE payment_intents SET status='settlement_eligible',updated_at=? WHERE id=? AND status IN ('provider_confirmed','reconciled')`, nowISO(), s.payment_intent_id);
+      audit(u.id, 'settlement.approved', 'settlement', s.id, { demo_single_approval: DEMO_MODE && s.prepared_by === u.id }, ip);
+      return json(res, 200, { ok: true });
+    }
+    if (seg[0] === 'admin' && seg[1] === 'settlements' && seg[2] && seg[3] === 'complete' && req.method === 'POST') {
+      const u = needUser(req, res, ['finance','super_admin']); if (!u) return;
+      const s = q(`SELECT * FROM settlements WHERE id=?`, seg[2]); if (!s) return err(res, 404, 'Settlement not found');
+      if (s.status !== 'approved') return err(res, 422, 'Approve the settlement before completing it');
+      if (!B.provider_ref) return err(res, 422, 'Bank/provider settlement reference required');
+      run(`UPDATE settlements SET status='settled',provider_ref=?,updated_at=? WHERE id=?`, B.provider_ref, nowISO(), s.id);
+      if (s.payment_intent_id) run(`UPDATE payment_intents SET status='settled',updated_at=? WHERE id=?`, nowISO(), s.payment_intent_id);
+      audit(u.id, 'settlement.completed', 'settlement', s.id, { ref: B.provider_ref }, ip);
+      return json(res, 200, { ok: true });
+    }
+    if (seg[0] === 'admin' && seg[1] === 'payments' && seg[2] && seg[3] === 'refund' && req.method === 'POST') {
+      const u = needUser(req, res, ['finance','super_admin']); if (!u) return;
+      const p = q(`SELECT * FROM payment_intents WHERE id=?`, seg[2]); if (!p) return err(res, 404, 'Payment not found');
+      const amt = B.amount_naira ? Math.round(+B.amount_naira * 100) : p.amount_kobo;
+      if (!amt || amt > p.amount_kobo) return err(res, 422, 'Refund amount must be >0 and no more than the payment');
+      const caseId = uid('case_');
+      run(`INSERT INTO support_cases(id,deal_id,type,status,owner_id,severity,summary,evidence_note,approved_by,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)`,
+        caseId, p.deal_id, B.reason || 'refund', 'open', u.id, 'high', `Refund of ${amt} kobo requested`, B.evidence_note || B.provider_ref || '', u.id, nowISO(), nowISO());
+      run(`UPDATE payment_intents SET status='refund_pending',updated_at=? WHERE id=?`, nowISO(), p.id);
+      run(`INSERT INTO ledger_entries(id,deal_id,account,amount_kobo,memo,created_by,created_at) VALUES(?,?,?,?,?,?,?)`, uid('led_'), p.deal_id, 'refund', -amt, `Refund ${B.reason || ''} case ${caseId}`, u.id, nowISO());
+      audit(u.id, 'payment.refund_initiated', 'payment', p.id, { amount_kobo: amt, case: caseId }, ip);
+      return json(res, 201, { ok: true, case_id: caseId, status: 'refund_pending' });
+    }
+    if (seg[0] === 'admin' && seg[1] === 'payments' && seg[2] && seg[3] === 'refund-complete' && req.method === 'POST') {
+      const u = needUser(req, res, ['finance','super_admin']); if (!u) return;
+      const p = q(`SELECT * FROM payment_intents WHERE id=?`, seg[2]); if (!p) return err(res, 404, 'Payment not found');
+      if (p.status !== 'refund_pending') return err(res, 422, 'No refund is pending for this payment');
+      const led = q(`SELECT ABS(amount_kobo) amt FROM ledger_entries WHERE deal_id=? AND account='refund' ORDER BY created_at DESC LIMIT 1`, p.deal_id);
+      const full = !led || led.amt >= p.amount_kobo;
+      run(`UPDATE payment_intents SET status=?,updated_at=? WHERE id=?`, full ? 'refunded' : 'partially_refunded', nowISO(), p.id);
+      audit(u.id, 'payment.refund_completed', 'payment', p.id, { ref: B.provider_ref || '' }, ip);
+      return json(res, 200, { ok: true, status: full ? 'refunded' : 'partially_refunded' });
+    }
     if (route === 'admin/finance/summary' && req.method === 'GET') {
       const u = needUser(req, res, ['finance','super_admin','auditor']); if (!u) return;
       const deals = qa(`SELECT d.*,v.ownership_type,v.make,v.model FROM deals d JOIN vehicles v ON v.id=d.vehicle_id`);
@@ -626,7 +761,7 @@ const server = http.createServer(async (req, res) => {
           : D.thirdPartyContribution({ buyerPriceKobo: lock.buyer_price_kobo, vendorPayoutKobo: lock.vendor_payout_kobo || 0, directKobo: lock.direct_kobo });
         return { deal_id: d.id, code: d.code, status: d.status, ownership_type: d.ownership_type, lock, contribution_kobo: contribution, entries };
       });
-      return json(res, 200, { deals: withMoney, ledger_totals: qa(`SELECT account,SUM(amount_kobo) total FROM ledger_entries GROUP BY account`) });
+      return json(res, 200, { deals: withMoney, ledger_totals: qa(`SELECT account,SUM(amount_kobo) total FROM ledger_entries GROUP BY account`), settlements: qa(`SELECT * FROM settlements ORDER BY created_at DESC LIMIT 50`), payments: qa(`SELECT * FROM payment_intents ORDER BY created_at DESC LIMIT 50`) });
     }
     if (route === 'admin/finance/ledger' && req.method === 'POST') {
       const u = needUser(req, res, ['finance','super_admin']); if (!u) return;

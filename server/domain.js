@@ -54,7 +54,7 @@ const DT = {
 export const canTransitionDeal = (from, to) => (DT[from] || []).includes(to);
 
 const PT = {
-  created: ['pending','expired','failed'],
+  created: ['pending','provider_confirmed','expired','failed'],
   pending: ['provider_confirmed','failed','expired'],
   provider_confirmed: ['reconciled','disputed','reversed'],
   reconciled: ['settlement_eligible','disputed'],
