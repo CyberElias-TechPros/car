@@ -450,3 +450,19 @@ input,select,textarea{font-family:'Roboto',sans-serif}
 body{line-height:1.7}
 h1,h2,h3,h4,h5,h6{font-weight:600}
 .mx-hero-text h1,.mx2-hero2 h1,.mx2-hero3 h1{font-weight:800}
+/* ===== Full-implementation pack: legal, consent, reviews, KYC/plans ===== */
+.mx3-legal{max-width:860px;padding-top:1.6rem;padding-bottom:2.6rem}
+.mx3-legal h2{font-size:1.3rem;margin:1.5rem 0 .5rem}
+.mx3-legal p{color:var(--muted);line-height:1.75}
+.mx3-cookie{position:fixed;left:1rem;bottom:1rem;z-index:130;background:#fff;border:1px solid var(--line);border-top:5px solid var(--accent);border-radius:14px;box-shadow:0 14px 36px rgba(14,34,51,.22);padding:1rem 1.1rem;max-width:375px}
+.mx3-cookie strong{color:var(--navy);font-family:'Inter'}
+@media(max-width:640px){.mx3-cookie{left:.6rem;right:.6rem;bottom:.6rem;max-width:none}}
+.mx3-reviews{margin-top:1.6rem}
+.mx3-reviews h2 small{font-size:1rem}
+.mx3-box label{display:block;font-weight:700;font-size:.9rem;color:var(--navy2);margin:.7rem 0 .3rem}
+.mx3-box input,.mx3-box select,.mx3-box textarea{width:100%}
+.mx3-apply{margin-top:1rem;background:#fff;border:1px dashed var(--accent);border-radius:14px;padding:1rem}
+.mx3-apply h4{color:var(--navy);margin:.2rem 0 .4rem}
+.footer-legal{display:flex;gap:1rem;justify-content:center;flex-wrap:wrap;padding:.7rem 0 .2rem}
+.footer-legal a{color:#9fc0dd;font-weight:700;text-decoration:none}
+.footer-legal a:hover{color:#fff}

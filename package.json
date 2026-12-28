@@ -10,6 +10,7 @@
     "build:web": "npm --prefix web run build",
     "start": "node server/index.js",
     "seed": "node server/seed.js",
+    "backup": "node scripts/backup.js",
     "test": "node --test test/domain.test.js test/api.test.js",
     "check": "node --check server/index.js && node --check server/domain.js && node --check server/db.js"
   },

@@ -1,6 +1,7 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
+import { createHmac } from 'node:crypto';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -20,7 +21,7 @@ const login = async (j, email) => (await call('auth/login', { method: 'POST', ja
 
 before(async () => {
   const dir = mkdtempSync(join(tmpdir(), 'mm-test-'));
-  proc = spawn('node', ['server/index.js'], { cwd: process.cwd(), env: { ...process.env, PORT: String(PORT), DB_PATH: join(dir, 't.db'), DATA_DIR: dir, SEED_DEMO: '1', NODE_ENV: 'development', DEMO_MODE: '0' }, stdio: 'ignore' });
+  proc = spawn('node', ['server/index.js'], { cwd: process.cwd(), env: { ...process.env, PORT: String(PORT), DB_PATH: join(dir, 't.db'), DATA_DIR: dir, SEED_DEMO: '1', NODE_ENV: 'development', DEMO_MODE: '0', PAYSTACK_SECRET_KEY: 'whsec_test_key' }, stdio: 'ignore' });
   for (let i = 0; i < 50; i++) { try { const r = await fetch(BASE + '/health'); if (r.ok) return; } catch {} await new Promise((s) => setTimeout(s, 200)); }
   throw new Error('server did not start');
 });
@@ -147,4 +148,77 @@ test('settlement maker-checker + refund lifecycle complete in finance', async ()
   assert.equal(refund.status, 201, JSON.stringify(refund.data));
   const rdone = await call(`admin/payments/${pid}/refund-complete`, { method: 'POST', jar: 'finance', body: { provider_ref: 'REVERSED' } });
   assert.equal(rdone.status, 200); assert.equal(rdone.data.status, 'refunded');
+});
+
+test('Paystack webhook: bad signature rejected, valid signature confirms payment', async () => {
+  await login('buyer', 'buyer@demo.local'); await login('ops', 'ops@demo.local'); await login('finance', 'finance@demo.local');
+  const { data: pub } = await call('public/vehicles');
+  const tp = pub.vehicles.find((v) => v.ownership_type === 'third_party');
+  const made = await call('deals', { method: 'POST', jar: 'buyer', body: { vehicle_id: tp.id, type: 'enquiry' } });
+  const did = made.data.deal_id;
+  const lock = await call(`admin/deals/${did}/commercial-lock`, { method: 'POST', jar: 'ops', body: { buyer_price_naira: 2000000, vendor_payout_naira: 1800000, company_fee_naira: 120000, direct_naira: 80000 } });
+  assert.equal(lock.status, 201);
+  const intent = await call(`admin/deals/${did}/payment-intents`, { method: 'POST', jar: 'ops', body: {} });
+  assert.equal(intent.status, 201);
+  const pid = intent.data.payment_id;
+  const payload = JSON.stringify({ event: 'charge.success', data: { status: 'success', reference: pid } });
+  const bad = await fetch(BASE + '/webhooks/paystack', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-paystack-signature': 'deadbeef' }, body: payload });
+  assert.equal(bad.status, 401);
+  const sig = createHmac('sha512', 'whsec_test_key').update(payload).digest('hex');
+  const good = await fetch(BASE + '/webhooks/paystack', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-paystack-signature': sig }, body: payload });
+  assert.equal(good.status, 200);
+  const gd = await good.json(); assert.equal(gd.status, 'provider_confirmed');
+  const rec = await call(`admin/payments/${pid}/reconcile`, { method: 'POST', jar: 'finance', body: {} });
+  assert.equal(rec.status, 200);
+});
+
+test('dealer plan purchase -> finance confirm -> plan active', async () => {
+  await login('vendor', 'vendor@demo.local'); await login('finance', 'finance@demo.local');
+  const buy = await call('vendor/plan/purchase', { method: 'POST', jar: 'vendor', body: { plan: 'standard' } });
+  assert.equal(buy.status, 201); assert.equal(buy.data.status, 'pending_confirmation');
+  const conf = await call(`admin/plan-purchases/${buy.data.purchase_id}/confirm`, { method: 'POST', jar: 'finance', body: { provider_ref: 'BANK-PLAN-1' } });
+  assert.equal(conf.status, 200); assert.equal(conf.data.status, 'activated');
+  const mine = await call('vendor/plan', { jar: 'vendor' });
+  assert.equal(mine.data.plan.plan, 'standard'); assert.equal(mine.data.plan.limit, 3);
+});
+
+test('phone OTP flow verifies phone (dev code)', async () => {
+  await login('buyer', 'buyer@demo.local');
+  const req = await call('auth/otp/phone/request', { method: 'POST', jar: 'buyer', body: { phone: '08099998888' } });
+  assert.ok(req.data.dev_code, 'dev code expected in development');
+  const ver = await call('auth/otp/phone/verify', { method: 'POST', jar: 'buyer', body: { phone: '08099998888', code: req.data.dev_code } });
+  assert.equal(ver.data.user.phone_verified, true);
+});
+
+test('NIN: invalid format 422; valid queues manual review without provider key', async () => {
+  await login('buyer', 'buyer@demo.local');
+  const bad = await call('buyer/kyc/nin', { method: 'POST', jar: 'buyer', body: { nin: '123' } });
+  assert.equal(bad.status, 422);
+  const ok = await call('buyer/kyc/nin', { method: 'POST', jar: 'buyer', body: { nin: '12345678901' } });
+  assert.equal(ok.status, 200); assert.equal(ok.data.status, 'manual_review_required');
+});
+
+test('reviews: submit pending -> hidden -> admin approve -> public', async () => {
+  await call('auth/register', { method: 'POST', jar: 'revbuyer', body: { email: 'revbuyer@test.local', password: 'Testpass123', role: 'buyer' } });
+  await login('ops', 'ops@demo.local');
+  const { data: pub } = await call('public/vehicles');
+  const vid = pub.vehicles[0].id;
+  const sub = await call('reviews', { method: 'POST', jar: 'revbuyer', body: { vehicle_id: vid, rating: 5, comment: 'Exactly as inspected. Recommended.' } });
+  assert.equal(sub.status, 201); assert.equal(sub.data.status, 'pending');
+  const hidden = await call('public/reviews?vehicle_id=' + vid);
+  assert.equal(hidden.data.reviews.length, 0);
+  const appr = await call(`admin/reviews/${sub.data.review_id}`, { method: 'POST', jar: 'ops', body: { decision: 'approve' } });
+  assert.equal(appr.status, 200);
+  const shown = await call('public/reviews?vehicle_id=' + vid);
+  assert.equal(shown.data.reviews.length, 1); assert.equal(shown.data.aggregate.count, 1);
+});
+
+test('finance application public submit + admin list; analytics endpoint', async () => {
+  const app1 = await call('public/finance-applications', { method: 'POST', body: { name: 'Adaeze Obi', phone: '08011112222', amount_kobo: 1500000000, deposit_kobo: 450000000, months: 36, monthly_kobo: 38000000 } });
+  assert.equal(app1.status, 201); assert.match(app1.data.ref, /^fin_/);
+  await login('finance', 'finance@demo.local'); await login('ops', 'ops@demo.local');
+  const list = await call('admin/finance-applications', { jar: 'finance' });
+  assert.ok(list.data.applications.some((a) => a.id === app1.data.ref));
+  const an = await call('admin/analytics', { jar: 'ops' });
+  assert.equal(an.status, 200); assert.ok(Array.isArray(an.data.analytics.deals_by_status));
 });

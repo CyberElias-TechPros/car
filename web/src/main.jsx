@@ -53,7 +53,7 @@ function VehicleCard({ v, favs, compares }) {
       <div className="mx-car-imgwrap">
         <img src={carImage(v)} alt={`${v.year} ${v.make} ${v.model}`} loading="lazy" onClick={() => go('/vehicle/' + v.id)} />
         <span className="mx-status">{v.usage_category?.includes('Foreign') ? 'Foreign Used' : 'Nigeria Used'}</span>
-        <span className="mx-seller-badge">{v.seller_badge || 'Partner Verified'}</span>
+        <span className="mx-seller-badge">{v.seller_badge || 'Partner Verified'}</span>{v.featured && <span className="mx-status" style={{ top: '2.1rem' }}>★ Featured</span>}
         <div className="mx-car-btns">
           <button className={isFav ? 'on' : ''} aria-label="Save to favourites" onClick={() => toggleFav(v.id)}>{isFav ? '❤️' : '🤍'}</button>
           <button className={isCmp ? 'on' : ''} aria-label="Add to compare" onClick={() => toggleCompare(v.id)}>⇄</button>
@@ -114,7 +114,7 @@ function FinanceCalc({ priceKobo }) {
     <label>Car price (₦)<input inputMode="numeric" value={price || ''} onChange={(e) => setPrice(+e.target.value.replace(/\D/g, '') || 0)} /></label>
     <label>Deposit: {depPct}% ({naira(Math.round(price * depPct / 100 * 100))})<input type="range" min="10" max="80" step="5" value={depPct} onChange={(e) => setDepPct(+e.target.value)} /></label>
     <label>Repayment period<select value={months} onChange={(e) => setMonths(+e.target.value)}>{[12,24,36,48,60].map((m) => <option key={m} value={m}>{m} months</option>)}</select></label>
-    <div className="calc-out"><span>Estimated monthly</span><strong>{naira(Math.round(monthly * 100))}</strong><small>Illustrative at 24% p.a. over {months} months after deposit. Final terms confirmed with our finance partners.</small></div></div>);
+    <div className="calc-out"><span>Estimated monthly</span><strong>{naira(Math.round(monthly * 100))}</strong><small>Illustrative at 24% p.a. over {months} months after deposit. Final terms confirmed with our finance partners.</small></div><FinanceApply amountKobo={Math.round(price * 100)} depositKobo={Math.round(price * depPct / 100 * 100)} months={months} monthlyKobo={Math.round(monthly * 100)} /></div>);
 }
 function Counter({ to, label, icon }) {
   const [n, setN] = useState(0); const ref = React.useRef(null);
@@ -400,6 +400,7 @@ function VehicleDetail({ id, notify }) {
         <p className="form-note">✓ Free test drive at our showroom · ✓ Nationwide delivery available</p>
       </aside>
     </div>
+    <ReviewsSection vehicleId={v.id} notify={notify} />
     {similar.length > 0 && <section><h2>You May Also Like</h2><div className="car-grid three-col">{similar.map((s) => <VehicleCard key={s.id} v={s} favs={favs} compares={compares} />)}</div></section>}
   </main>);
 }
@@ -597,6 +598,7 @@ function Buyer({ user, setUser, notify }) {
   return (<main className="wrap"><h1>Buyer dashboard</h1>
     {notifs.length > 0 && <div className="card"><h3>🔔 Latest updates</h3>{notifs.slice(0, 6).map((n) => <p key={n.id}><strong>{n.title}</strong> — {n.body} <span className="muted">{fmtDate(n.created_at)}</span></p>)}</div>}
     <VerifyCard user={user} setUser={setUser} notify={notify} />
+    <KycNinBox notify={notify} /><PhoneOtpBox user={user} notify={notify} />
     <div className="card"><h3>Level-2 identity document (manual review)</h3><p className="muted">Upload a clear ID document photo. It is stored privately, access-logged, and only the outcome is recorded. Required before high-intent progression at staff discretion.</p>
       <input type="file" accept="image/*" onChange={requestL2} disabled={docBusy} />{docBusy && ' Uploading…'}</div>
     <h2>My deals</h2>
@@ -641,6 +643,7 @@ function Vendor({ user, notify }) {
       <button className="btn" onClick={async () => { try { await post('vendor/profile', pf); notify('Profile saved ✓ (staff approval required before publication)'); load(); } catch (e) { notify(e.message, 'err'); } }}>Save profile</button>
       <p className="muted small">Full account numbers are never stored — only last 4. Bank ownership is verified by staff before first settlement; changes need dual approval.</p></div>
 
+    <PlanBox notify={notify} />
     <div className="card"><h3>👥 Dealer Team</h3><p className="muted">Invite staff to manage stock with you (dealer accounts).</p>
       <div className="row wrap"><input placeholder="Staff email" value={invite.email} onChange={(e) => setInvite({ ...invite, email: e.target.value })} /><input placeholder="Staff name" value={invite.display_name} onChange={(e) => setInvite({ ...invite, display_name: e.target.value })} />
       <select value={invite.role_in_org} onChange={(e) => setInvite({ ...invite, role_in_org: e.target.value })}><option value="sales">Sales</option><option value="manager">Manager</option><option value="accounts">Accounts</option></select>
@@ -836,6 +839,7 @@ function FinanceTab({ user, fin, totals, settlements = [], payments = [], act, t
       <span className="row">{s.status==='prepared' && <button className="btn small" onClick={() => act(() => post(`admin/settlements/${s.id}/approve`, {}), 'Settlement approved ✓')}>Approve</button>}
       {s.status==='approved' && <button className="btn small accent" onClick={() => act(() => post(`admin/settlements/${s.id}/complete`, { provider_ref: prompt('Bank settlement reference') || '' }), 'Settlement completed ✓')}>Complete with Bank Ref</button>}</span></div>)}
       {settlements.length===0 && <p className="muted">No settlements yet — prepare one from a deal after payment is confirmed & reconciled.</p>}</div>
+    <AdminPlanPurchases notify={notify} /><AdminReviews notify={notify} />
     <div className="card"><h3>Payments & Refunds</h3>{payments.map((pm) => <div className="row between wrap" key={pm.id}><span>{naira(pm.amount_kobo)} · <Badge>{pm.status}</Badge> <span className="muted">{pm.provider_ref || ''}</span></span>
       <span className="row">{['provider_confirmed','reconciled','settled'].includes(pm.status) && <button className="btn small danger" onClick={() => act(() => post(`admin/payments/${pm.id}/refund`, { reason: 'customer_request', provider_ref: prompt('Refund bank reference') || 'REFUND' }), 'Refund initiated ✓')}>Refund</button>}
       {pm.status==='refund_pending' && <button className="btn small" onClick={() => act(() => post(`admin/payments/${pm.id}/refund-complete`, { provider_ref: prompt('Completion reference') || 'REFUND' }), 'Refund completed ✓')}>Complete Refund</button>}</span></div>)}
@@ -1447,6 +1451,142 @@ function NotFoundPage() {
   </main>);
 }
 
+// ---------------- Legal pages, cookie consent, reviews, KYC, plans ----------------
+function LegalShell({ title, children }) {
+  return (<main><PageBanner title={title} crumb={title} />
+    <article className="wrap mx3-legal">{children}
+      <p className="muted small" style={{ marginTop: '2rem' }}>Delgra Autos · Port Harcourt, Rivers State · 📞 <a href={PHONE_LINK}>{PHONE_DISPLAY}</a> · Mon–Sat 8:00am–7:00pm</p>
+    </article></main>);
+}
+function TermsPage() {
+  return (<LegalShell title="Terms of Service">
+    <h2>1. About Delgra Autos</h2><p>Delgra Autos operates an inspection-first vehicle marketplace in Port Harcourt, Nigeria. We list company-owned stock and verified partner-dealer stock, arrange independent inspections, coordinate viewings, secure payment through bank/payment-provider channels, and support delivery and handover. Delgra Autos is an intermediary and coordinator: purchase funds move through the validated bank/provider route named at checkout — this platform never holds buyer funds in an in-app wallet.</p>
+    <h2>2. Accounts &amp; verification</h2><p>You must provide accurate information when registering. Buyers progress through verification levels: Level 1 by email/phone code, Level 2 by identity-document or NIN verification. Accounts used fraudulently, or to misrepresent a vehicle, may be suspended.</p>
+    <h2>3. Listings, inspections &amp; accuracy</h2><p>Every vehicle offered on this platform is physically inspected before publication where it is partner or showroom stock. Listings disclose known accident history, repainting, faults and service history as recorded at inspection. Inspection findings describe the vehicle at the time of inspection and are not a guarantee against future mechanical failure. Mileage is recorded from the odometer and vehicle documents.</p>
+    <h2>4. Prices, offers &amp; payments</h2><p>Advertised prices are in Nigerian Naira (NGN). An offer becomes binding only when both parties accept commercial terms and they are locked in the system. Payment instructions are issued only through Delgra-coordinated bank/provider channels — never pay a stranger's personal account for a vehicle arranged through us. Seller settlement occurs after provider confirmation and reconciliation.</p>
+    <h2>5. Delivery &amp; handover</h2><p>Vehicles can be collected at our Port Harcourt showroom or transported to your city by insured carrier against a signed delivery note. Ownership documents are transferred at handover. Please inspect the vehicle on delivery and report discrepancies within 24 hours.</p>
+    <h2>6. Prohibited conduct</h2><p>You may not: list stolen, encumbered or misdescribed vehicles; falsify documents, identities or inspection evidence; contact parties to transact off-platform in order to evade agreed fees on platform-introduced deals; or misuse another user's personal data.</p>
+    <h2>7. Liability</h2><p>To the extent permitted by Nigerian law, Delgra Autos is not liable for indirect losses arising from vehicle defects beyond those recorded in the inspection report, or for delays caused by carriers, banks or government registries. Nothing in these terms limits liability that cannot be limited by law.</p>
+    <h2>8. Changes &amp; governing law</h2><p>We may update these terms; material changes will be posted on this page with a new date. These terms are governed by the laws of the Federal Republic of Nigeria. Questions: call {PHONE_DISPLAY}.</p>
+  </LegalShell>);
+}
+function PrivacyPage() {
+  return (<LegalShell title="Privacy Policy">
+    <h2>How we handle your personal data (Nigeria Data Protection Act 2023)</h2>
+    <p>Delgra Autos (Port Harcourt, Rivers State) is the data controller for personal data processed through this marketplace. You can reach our privacy contact by phone or WhatsApp on {PHONE_DISPLAY}, Mon–Sat 8:00am–7:00pm.</p>
+    <h2>What we collect</h2><p>Account data (name, email, phone, password — stored hashed); verification data (email/phone codes; NIN is processed and stored only as a cryptographic hash plus last four digits); enquiry and deal records; vehicle documents uploaded by sellers; inspection evidence; payment references (never card numbers — payments are processed by the payment provider); and basic device/usage data needed to run and secure the service.</p>
+    <h2>Why we process it</h2><p>To operate accounts and verification, match buyers with inspected cars, coordinate viewings, payments, delivery and settlement, prevent fraud and stolen-vehicle listings, comply with legal obligations, and improve the service. We process data on the basis of contract performance, legitimate interests (fraud prevention, security) and legal obligation.</p>
+    <h2>Who we share it with</h2><p>Only as needed: the selling dealer and assigned inspector for a transaction you enter; the payment provider/bank for your payment; delivery carriers for your vehicle; and regulators or law enforcement where legally required. We do not sell personal data.</p>
+    <h2>Retention &amp; security</h2><p>Transaction records are retained as required for tax, accounting and dispute resolution. Passwords are hashed (scrypt), sessions are HttpOnly cookies, private documents are access-controlled and audit-logged, and staff authenticator secrets are encrypted at rest. No system is perfectly secure, but we apply layered controls appropriate to the risk.</p>
+    <h2>Your rights</h2><p>Under the NDPA you may request access to, correction of, or deletion of your personal data (subject to legal retention duties), and object to certain processing. Contact us on {PHONE_DISPLAY} and we will respond within the statutory period.</p>
+    <h2>Cookies</h2><p>We use only essential cookies (sign-in session) and local storage for preferences such as favourites, comparisons and this consent choice. We run no advertising trackers.</p>
+  </LegalShell>);
+}
+function RefundPage() {
+  return (<LegalShell title="Refund Policy">
+    <h2>Our refund promise</h2><p>Because every Delgra car is inspected before sale and funds move only through confirmed bank/payment-provider channels, refunds are straightforward — money flows back through the same channel it arrived by.</p>
+    <h2>Before handover</h2><p>If a purchase is cancelled before vehicle handover (for example the vehicle becomes unavailable, documents cannot be verified, or a locked deal is mutually cancelled), any amount held by the provider/bank for that purchase is refunded to the original payment method. Provider processing timelines (typically 3–10 business days depending on the bank) apply.</p>
+    <h2>Reservation/inspection fees</h2><p>Fees paid for sourcing or pre-purchase inspection services are refundable where the service was not performed. Where an inspection was completed, the report is yours to keep and that service fee is earned.</p>
+    <h2>After handover</h2><p>Vehicles are sold with their inspection condition disclosed upfront. If the delivered vehicle materially differs from its inspection record (identity, documents or undisclosed major accident damage), contact us within 24 hours of delivery at {PHONE_DISPLAY} — we will investigate and, where the claim is valid, agree rescission and a full refund against return of the vehicle and documents.</p>
+    <h2>How to request a refund</h2><p>Call or WhatsApp {PHONE_DISPLAY} with your deal reference. Finance verifies the payment reference, processes the reversal through the original provider/bank, and confirms completion to you. Partial refunds (e.g. agreed price adjustments) are recorded against the same reference.</p>
+  </LegalShell>);
+}
+function CookieBanner() {
+  const [show, setShow] = useState(() => { try { return !localStorage.getItem('da_consent'); } catch { return true; } });
+  if (!show) return null;
+  const choose = (v) => { try { localStorage.setItem('da_consent', v); } catch {} setShow(false); };
+  return (<div className="mx3-cookie" role="dialog" aria-label="Cookie consent">
+    <strong>🍪 We value your privacy</strong>
+    <p className="muted small">We use only essential cookies to keep you signed in, plus preferences like favourites. No ad trackers. Read our <a href="#/privacy">Privacy Policy</a>.</p>
+    <div className="row wrap"><button className="btn small accent" onClick={() => choose('all')}>Accept All</button><button className="btn small secondary" onClick={() => choose('essential')}>Essential Only</button></div>
+  </div>);
+}
+function ReviewsSection({ vehicleId, notify }) {
+  const [items, setItems] = useState([]); const [agg, setAgg] = useState(null); const [user, setUser] = useState(null);
+  const [rating, setRating] = useState(5); const [comment, setComment] = useState(''); const [sent, setSent] = useState(false);
+  const load = () => api('public/reviews?vehicle_id=' + vehicleId).then((d) => { setItems(d.reviews || []); setAgg(d.aggregate); }).catch(() => {});
+  useEffect(() => { load(); api('auth/me').then((d) => setUser(d.user)).catch(() => {}); }, [vehicleId]);
+  const submit = async (e) => { e.preventDefault(); try { await post('reviews', { vehicle_id: vehicleId, rating: +rating, comment }); setSent(true); setComment(''); notify && notify('Review submitted — thank you! It appears after moderation.'); } catch (err2) { notify && notify(err2.message, 'err'); } };
+  return (<section className="mx3-reviews"><h2>Owner Reviews {agg && agg.count ? <small className="muted">· ★ {agg.avg} ({agg.count})</small> : ''}</h2>
+    {items.length === 0 ? <p className="muted">No verified reviews yet for this car.</p> : items.map((r) => (
+      <div className="card" key={r.id}><div className="stars">{'★'.repeat(r.rating)}{'☆'.repeat(5 - r.rating)} <strong>{r.display_name}</strong> <span className="muted small">· {fmtDate(r.created_at)}</span></div><p style={{ margin: '.3rem 0 0' }}>{r.comment}</p></div>))}
+    {user ? (sent ? <p className="muted">✓ Thanks — your review is awaiting moderation.</p> : (
+      <form className="card mx3-box" onSubmit={submit}><h4>Review this car</h4>
+        <label>Rating<select value={rating} onChange={(e) => setRating(e.target.value)}>{[5, 4, 3, 2, 1].map((n) => <option key={n} value={n}>{n} star{n > 1 ? 's' : ''}</option>)}</select></label>
+        <label>Comment<textarea rows={3} value={comment} onChange={(e) => setComment(e.target.value)} placeholder="How was the car, exactly as described?" /></label>
+        <button className="btn accent small">Submit Review</button></form>))
+      : <p className="muted small">Own this car? <a href="#/login">Sign in</a> to leave a verified review.</p>}
+  </section>);
+}
+function KycNinBox({ notify }) {
+  const [nin, setNin] = useState(''); const [msg, setMsg] = useState(''); const [done, setDone] = useState(false);
+  const submit = async (e) => { e.preventDefault(); try { const d = await post('buyer/kyc/nin', { nin: nin.replace(/\D/g, '') }); setMsg(d.message || d.status); if (d.status === 'verified') setDone(true); notify && notify(d.message || 'NIN submitted ✓'); } catch (err2) { setMsg(err2.message); } };
+  return (<div className="card mx3-box"><h3>🪪 Verify identity with NIN (Level 2)</h3>
+    <p className="muted small">Faster Level-2 verification for higher-intent deals. Your NIN is never stored in plain text — only a secure hash and the last 4 digits are kept.</p>
+    {done ? <p>✓ <strong>Level 2 verified.</strong></p> : (<form onSubmit={submit}>
+      <label>11-digit National Identification Number<input inputMode="numeric" required value={nin} onChange={(e) => setNin(e.target.value)} placeholder="e.g. 1234 567 8901" /></label>
+      <button className="btn small accent">Verify NIN</button></form>)}
+    {msg && <p className="muted small">{msg}</p>}</div>);
+}
+function PhoneOtpBox({ user, notify }) {
+  const [phone, setPhone] = useState((user && user.phone) || ''); const [code, setCode] = useState(''); const [dev, setDev] = useState(''); const [ver, setVer] = useState(!!(user && user.phone_verified));
+  const request = async () => { try { const d = await post('auth/otp/phone/request', { phone }); setDev(d.dev_code || ''); notify && notify('Code sent by SMS/WhatsApp ✓'); } catch (e) { notify && notify(e.message, 'err'); } };
+  const verify = async () => { try { const d = await post('auth/otp/phone/verify', { phone, code }); setVer(true); notify && notify('✓ Phone verified'); } catch (e) { notify && notify(e.message, 'err'); } };
+  if (ver) return <div className="card"><h3>📱 Phone</h3><p>✓ Phone number verified.</p></div>;
+  return (<div className="card mx3-box"><h3>📱 Verify phone number</h3>
+    <label>Phone<input value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="080…" /></label>
+    <div className="row wrap"><button className="btn small secondary" onClick={request}>Send Code (SMS/WhatsApp)</button></div>
+    {dev && <p className="devnote">Dev mode code: <code>{dev}</code></p>}
+    <div className="row" style={{ marginTop: '.6rem' }}><input placeholder="6-digit code" value={code} onChange={(e) => setCode(e.target.value)} inputMode="numeric" /><button className="btn small accent" onClick={verify}>Verify</button></div></div>);
+}
+function PlanBox({ notify }) {
+  const [data, setData] = useState(null);
+  const load = () => api('vendor/plan').then(setData).catch(() => {});
+  useEffect(load, []);
+  if (!data) return null;
+  const buy = async (plan) => { try { const d = await post('vendor/plan/purchase', { plan, provider: 'paystack' }); if (d.authorization_url) { notify('Opening secure checkout…'); open(d.authorization_url, '_blank'); } else notify(d.activated ? `✓ ${plan} plan active` : 'Plan reserved — complete payment or wait for finance confirmation.'); load(); } catch (e) { notify(e.message, 'err'); } };
+  const names = { launch: 'Launch (Free)', standard: 'Standard — ₦25,000/15 days', featured: 'Featured — ₦45,000/30 days', premium: 'Premium Dealer — ₦120,000/60 days' };
+  return (<div className="card"><h3>💎 Dealer Plan</h3>
+    <p>Current: <strong>{names[data.plan.plan] || data.plan.plan}</strong> · up to {data.plan.limit} published cars{data.plan.expires_at ? ` · renews/expires ${fmtDate(data.plan.expires_at)}` : ''}</p>
+    <div className="row wrap">{['standard', 'featured', 'premium'].map((pl) => <button key={pl} className={'btn small ' + (data.plan.plan === pl ? 'secondary' : 'accent')} onClick={() => buy(pl)}>{data.plan.plan === pl ? '✓ Current' : 'Upgrade: ' + names[pl]}</button>)}</div>
+    {(data.purchases || []).filter((x) => x.status === 'created').length > 0 && <p className="muted small">⏳ {data.purchases.filter((x) => x.status === 'created').length} purchase(s) awaiting payment confirmation.</p>}
+  </div>);
+}
+function FinanceApply({ amountKobo, depositKobo, months, monthlyKobo, vehicleId }) {
+  const [f, setF] = useState({ name: '', phone: '', email: '' }); const [done, setDone] = useState('');
+  const submit = async (e) => { e.preventDefault(); try { const d = await post('public/finance-applications', { ...f, vehicle_id: vehicleId || null, amount_kobo: amountKobo, deposit_kobo: depositKobo, months, monthly_kobo: monthlyKobo }); setDone(d.message); } catch (err2) { setDone(err2.message); } };
+  return (<form className="mx3-box mx3-apply" onSubmit={submit}><h4>📋 Apply For Finance</h4>
+    {done ? <p>✓ {done}</p> : (<>
+      <label>Full name<input required value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></label>
+      <label>Phone<input required value={f.phone} onChange={(e) => setF({ ...f, phone: e.target.value })} placeholder="080…" /></label>
+      <label>Email<input type="email" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} /></label>
+      <button className="btn accent small block">Submit Application</button>
+      <p className="form-note">Our finance partners confirm final terms — this application is free and non-binding.</p></>)}
+  </form>);
+}
+function AdminPlanPurchases({ notify }) {
+  const [rows, setRows] = useState([]);
+  const load = () => api('admin/plan-purchases').then((d) => setRows(d.purchases || [])).catch(() => {});
+  useEffect(load, []);
+  if (!rows.length) return null;
+  return (<div className="card"><h3>Dealer Plan Purchases</h3>{rows.map((x) => (
+    <div className="row between wrap" key={x.id}><span><strong>{x.legal_name}</strong> · {x.plan} · {naira(x.amount_kobo)} · <Badge>{x.status}</Badge> <span className="muted">{x.provider_ref || ''}</span></span>
+    {x.status === 'created' && <button className="btn tiny accent" onClick={async () => { const ref = prompt('Bank/gateway confirmation reference:'); if (!ref) return; try { await post(`admin/plan-purchases/${x.id}/confirm`, { provider_ref: ref }); notify('Plan activated ✓'); load(); } catch (e) { notify(e.message, 'err'); } }}>Confirm Payment</button>}</div>))}
+  </div>);
+}
+function AdminReviews({ notify }) {
+  const [rows, setRows] = useState([]);
+  const load = () => api('admin/reviews').then((d) => setRows(d.reviews || [])).catch(() => {});
+  useEffect(load, []);
+  const pending = rows.filter((r) => r.status === 'pending');
+  if (!pending.length) return null;
+  const act = async (id, decision) => { try { await post(`admin/reviews/${id}`, { decision }); notify('Review ' + decision + 'd ✓'); load(); } catch (e) { notify(e.message, 'err'); } };
+  return (<div className="card"><h3>⭐ Pending Reviews ({pending.length})</h3>{pending.map((r) => (
+    <div className="row between wrap" key={r.id}><span>{'★'.repeat(r.rating)} <strong>{r.display_name}</strong> — {r.comment}</span>
+    <span className="row"><button className="btn tiny accent" onClick={() => act(r.id, 'approve')}>Approve</button><button className="btn tiny danger" onClick={() => act(r.id, 'reject')}>Reject</button></span></div>))}
+  </div>);
+}
+
 // ---------------- App shell ----------------
 function SiteFooter({ notify }) {
   const [email, setEmail] = useState(''); const [done, setDone] = useState('');
@@ -1467,7 +1607,7 @@ function SiteFooter({ notify }) {
         <form className="mx-newsletter" onSubmit={subscribe}><input type="email" required placeholder="Your email address" value={email} onChange={(e) => setEmail(e.target.value)} /><button className="btn accent" type="submit">Subscribe →</button></form>
         {done && <p className="mx-news-done">{done}</p>}</div>
     </div>
-    <div className="footer-bottom wrap"><span>© {new Date().getFullYear()} {BRAND} — All Rights Reserved.</span><span>📞 {PHONE_DISPLAY} · Port Harcourt, Nigeria</span></div>
+    <div className="footer-bottom wrap"><span>© {new Date().getFullYear()} {BRAND} — All Rights Reserved.</span><span>📞 {PHONE_DISPLAY} · Port Harcourt, Nigeria</span></div><div className="wrap footer-legal"><a href="#/terms">Terms of Service</a><a href="#/privacy">Privacy Policy</a><a href="#/refunds">Refund Policy</a><a href="#/faq">FAQ</a></div>
   </footer>);
 }
 function App() {
@@ -1490,7 +1630,7 @@ function App() {
   useEffect(() => { setDrawer(false); }, [base]);
   const logout = async () => { await post('auth/logout'); setUser(null); go('/'); };
   const parts = base.split('/').filter(Boolean);
-  const matched = ['/','/how','/services','/contact','/blog','/calculator','/dealers','/favorites','/compare','/sell','/login','/register','/buyer','/vendor','/inspector','/admin','/d2','/d3','/cars','/cars-list','/faq','/team','/pricing','/shop'].includes(base) || (parts[1] && ['blog','vehicle','dealer','service'].includes(parts[0]));
+  const matched = ['/','/how','/services','/contact','/blog','/calculator','/dealers','/favorites','/compare','/sell','/login','/register','/buyer','/vendor','/inspector','/admin','/d2','/d3','/cars','/cars-list','/faq','/team','/pricing','/shop','/terms','/privacy','/refunds'].includes(base) || (parts[1] && ['blog','vehicle','dealer','service'].includes(parts[0]));
   const portal = ['/buyer','/vendor','/inspector','/admin','/login','/register'].includes(base);
   const myAccount = user ? (user.role === 'buyer' ? '#/buyer' : ['dealer_owner','vendor_individual','dealer_staff'].includes(user.role) ? '#/vendor' : user.role === 'inspector' ? '#/inspector' : '#/admin') : '#/login';
   const navLink = (label, active) => <a key={label} href={label === 'Home' ? '#/' : label === 'About' ? '#/how' : label === 'Contact' ? '#/contact' : '#/services'} className={active ? 'active' : ''}>{label}</a>;
@@ -1512,7 +1652,7 @@ function App() {
           <span className="mx-drop-menu"><a href="#/cars">Cars Grid</a><a href="#/cars-list">Cars List</a><a href="#/">All Cars (Home)</a><a href="#/?body=SUV">SUVs</a><a href="#/?body=Sedan">Sedans</a><a href="#/?premium=1">Luxury</a><a href="#/?max_kobo=2000000000">Under ₦20M</a><a href="#/compare">Compare Cars</a><a href="#/favorites">My Favourites</a></span></span>
         <span className="mx-drop"><a href="#/services">Services ▾</a>
           <span className="mx-drop-menu"><a href="#/services">All Services</a><a href="#/service/inspection">Inspection Service</a><a href="#/service/sourcing">Car Sourcing</a><a href="#/service/delivery">Nationwide Delivery</a><a href="#/service/finance">Finance Guidance</a><a href="#/sell">Sell Your Car</a><a href="#/services">Car Sourcing</a><a href="#/calculator">Finance Calculator</a><a href="#/blog">Buying Guides</a></span></span>
-        <span className="mx-drop"><a href="#/how">Pages ▾</a><span className="mx-drop-menu"><a href="#/how">About Us</a><a href="#/team">Our Team</a><a href="#/faq">FAQ</a><a href="#/pricing">Pricing Plan</a><a href="#/shop">Our Shop</a><a href="#/calculator">Finance Calculator</a><a href="#/blog">Blog</a></span></span>
+        <span className="mx-drop"><a href="#/how">Pages ▾</a><span className="mx-drop-menu"><a href="#/how">About Us</a><a href="#/team">Our Team</a><a href="#/faq">FAQ</a><a href="#/pricing">Pricing Plan</a><a href="#/shop">Our Shop</a><a href="#/calculator">Finance Calculator</a><a href="#/blog">Blog</a><a href="#/terms">Terms</a><a href="#/privacy">Privacy</a><a href="#/refunds">Refunds</a></span></span>
         <a href="#/dealers" className={base === '/dealers' ? 'active' : ''}>Dealers</a>
         <a href="#/contact" className={base === '/contact' ? 'active' : ''}>Contact</a>
       </nav>
@@ -1568,12 +1708,16 @@ function App() {
     {base === '/team' && <TeamPage />}
     {base === '/pricing' && <PricingPage />}
     {base === '/shop' && <ShopPage />}
+    {base === '/terms' && <TermsPage />}
+    {base === '/privacy' && <PrivacyPage />}
+    {base === '/refunds' && <RefundPage />}
     {parts[0] === 'dealer' && parts[1] && <DealerSingle orgId={parts[1]} notify={notify} />}
     {parts[0] === 'service' && parts[1] && <ServiceSingle slug={parts[1]} />}
     {!matched && <NotFoundPage />}
     {!portal && <SiteFooter notify={notify} />}
     {portal && <footer className="portal-foot">© {new Date().getFullYear()} {BRAND} — Client Portal</footer>}
     {cmpCount > 0 && base !== '/compare' && <div className="mx-compare-bar"><span>⇄ {cmpCount} car(s) selected</span><button className="btn small accent" onClick={() => go('/compare')}>Compare Now</button><button className="btn tiny secondary" onClick={() => { localStorage.setItem('da_compare', '[]'); dispatchEvent(new Event('compare-changed')); }}>Clear</button></div>}
+    {<CookieBanner />}
     {showTop && <button className="mx-scrolltop" aria-label="Back to top" onClick={() => scrollTo({ top: 0, behavior: 'smooth' })}>↑</button>}
   </div>);
 }

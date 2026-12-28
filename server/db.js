@@ -19,6 +19,19 @@ db.exec(`PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON;`);
 for (const f of readdirSync(join(root, 'migrations')).filter((f) => f.endsWith('.sql')).sort())
   db.exec(readFileSync(join(root, 'migrations', f), 'utf8'));
 
+// Idempotent column additions (SQLite has no ADD COLUMN IF NOT EXISTS; migrations re-run every boot).
+const extraCols = {
+  vendor_profiles: { plan: "TEXT DEFAULT 'launch'", plan_expires_at: 'TEXT' },
+  vehicles: { featured: 'INTEGER DEFAULT 0' },
+  users: { phone_verified: 'INTEGER DEFAULT 0' },
+  verifications: { nin_hash: "TEXT DEFAULT ''", nin_last4: "TEXT DEFAULT ''" },
+  deals: { delivery_status: "TEXT DEFAULT 'not_started'", delivery_note: "TEXT DEFAULT ''" },
+};
+for (const [table, cols] of Object.entries(extraCols)) {
+  const have = new Set(db.prepare(`PRAGMA table_info(${table})`).all().map((r) => r.name));
+  for (const [col, def] of Object.entries(cols)) if (!have.has(col)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${col} ${def}`);
+}
+
 export const q = (sql, ...p) => db.prepare(sql).get(...p);
 export const qa = (sql, ...p) => db.prepare(sql).all(...p);
 export const run = (sql, ...p) => db.prepare(sql).run(...p);

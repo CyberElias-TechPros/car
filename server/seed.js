@@ -44,6 +44,7 @@ export function seedIfEmpty() {
   };
   mkUser('vendor@demo.local','dealer_owner','Delgra Partner Dealer');
   const vendorOrg = mkVendor('vendor@demo.local', 'Delgra Autos Partner Centre', 'dealer', true);
+  run(`UPDATE vendor_profiles SET plan='premium', plan_expires_at=NULL WHERE org_id=?`, vendorOrg);
 
   const vehicles = [
     ['Toyota','Camry',2019,'SE','Nigeria-used','Petrol','Automatic','Sedan',1850000000,'2.5L','FWD',5],

@@ -27,3 +27,10 @@ SQLite file = whole DB. Nightly: copy `data/marketplace.db` (+ uploads/) to owne
 
 ## Rollback
 Code: redeploy previous commit. Data/schema: forward-fix (never destructive-restore financial tables without reconciliation, per PRD).
+
+## T-08 port checklist (Cloudflare Workers/D1/R2 — owner account required)
+1. Create the account; verify commercial-use free-tier terms at signup (UNKNOWN until then — see FREE_SERVICE_CATALOGUE).
+2. Provision D1 (SQLite dialect = current migrations run unchanged), R2 bucket for uploads, Workers Paid = OFF with a $0 spending limit (fail-closed).
+3. Bindings/env: DB (D1), UPLOADS (R2), APP_ENCRYPTION_KEY, PAYSTACK_SECRET_KEY, FLUTTERWAVE_SECRET_KEY, SMS_API_*, WHATSAPP_*, KYC_API_*, RESEND/BREVO keys, CRON_SECRET. Add a custom domain (B-DOMAIN, paid registration) + SSL.
+4. Port notes: db.js sync node:sqlite calls become async D1 calls behind the same q/qa/run helpers; providers.js fetch adapters port unchanged; cron trigger -> POST /internal/cron equivalent.
+5. Set DEMO_MODE=0, seed production staff accounts (never SEED_DEMO in prod), run the full test suite against the Worker, then a small-value real payment + refund drill.

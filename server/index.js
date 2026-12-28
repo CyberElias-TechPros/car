@@ -7,8 +7,8 @@ import { join, extname, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { db, q, qa, run, uid, nowISO, audit, DATA_DIR } from './db.js';
 import * as D from './domain.js';
-import { hashPassword, verifyPassword, randomToken, hashToken, totpSecret, verifyTotp, otpauthUrl } from './security.js';
-import { sendEmail, sendSms, sha256 } from './providers.js';
+import { hashPassword, verifyPassword, randomToken, hashToken, totpSecret, verifyTotp, otpauthUrl, encryptSecret } from './security.js';
+import { sendEmail, sendSms, sendWhatsApp, initializePayment, verifyPaystackWebhook, verifyFlutterwaveWebhook, verifyNIN, sha256 } from './providers.js';
 import { dirname } from 'node:path';
 import { gzipSync } from 'node:zlib';
 
@@ -24,13 +24,13 @@ export const DEMO_MODE = process.env.DEMO_MODE !== '0';
 if (process.env.SEED_DEMO === '1') { try { (await import('./seed.js')).seedIfEmpty(); } catch (e) { console.error('seed failed', e); } }
 
 // ---------- helpers ----------
-const json = (res, code, obj) => { const b = JSON.stringify(obj); res.writeHead(code, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }); res.end(b); };
+const json = (res, code, obj) => { const b = JSON.stringify(obj); res.writeHead(code, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'strict-origin-when-cross-origin' }); res.end(b); };
 const err = (res, code, msg, extra = {}) => json(res, code, { error: msg, ...extra });
 function body(req) {
   return new Promise((resolve, reject) => {
     let size = 0; const chunks = [];
     req.on('data', (c) => { size += c.length; if (size > 6 * 1024 * 1024) { reject(new Error('body_too_large_max_6MB — compress images client-side')); req.destroy(); } chunks.push(c); });
-    req.on('end', () => { try { resolve(chunks.length ? JSON.parse(Buffer.concat(chunks).toString()) : {}); } catch { reject(new Error('invalid_json')); } });
+    req.on('end', () => { req.rawBody = Buffer.concat(chunks).toString('utf8'); try { resolve(chunks.length ? JSON.parse(req.rawBody) : {}); } catch { reject(new Error('invalid_json')); } });
     req.on('error', reject);
   });
 }
@@ -51,7 +51,7 @@ function needUser(req, res, roles) {
   if (roles && !roles.includes(u.role)) { err(res, 403, `Role ${u.role} cannot do this (needs ${roles.join('|')})`); return null; }
   return u;
 }
-const pub = (u) => u && ({ id: u.id, email: u.email, phone: u.phone, role: u.role, display_name: u.display_name, email_verified: !!u.email_verified, verification_level: u.verification_level, totp_enabled: !!u.totp_enabled });
+const pub = (u) => u && ({ id: u.id, email: u.email, phone: u.phone, role: u.role, display_name: u.display_name, email_verified: !!u.email_verified, verification_level: u.verification_level, phone_verified: !!u.phone_verified, totp_enabled: !!u.totp_enabled });
 function notify(userId, title, bodyText, channel = 'in_app') {
   if (!userId) return;
   run(`INSERT INTO notifications(id,user_id,channel,title,body,status,created_at) VALUES(?,?,?,?,?,?,?)`, uid('n_'), userId, channel, title, bodyText, 'queued', nowISO());
@@ -63,7 +63,7 @@ function publicVehicleProjection(v) {
   return {
     id: v.id, ownership_type: v.ownership_type,
     seller_label: v.ownership_type === 'company_owned' ? 'Showroom stock — sold & serviced by us' : 'Verified partner stock — sold with our coordination & support',
-    seller_badge: v.ownership_type === 'company_owned' ? 'Showroom Stock' : 'Partner Verified',
+    seller_badge: v.ownership_type === 'company_owned' ? 'Showroom Stock' : 'Partner Verified', featured: !!v.featured,
     make: v.make, model: v.model, year: v.year, trim: v.trim, body_type: v.body_type, fuel: v.fuel, transmission: v.transmission,
     engine_size: v.engine_size, drivetrain: v.drivetrain, seating: v.seating, mileage: v.mileage, mileage_source: v.mileage_source,
     usage_category: v.usage_category, origin: v.origin, known_owners: v.known_owners, service_history: v.service_history,
@@ -89,6 +89,27 @@ function vpFor(userId) {
   return q(`SELECT * FROM vendor_profiles WHERE user_id=?`, userId)
       || q(`SELECT vp.* FROM vendor_profiles vp JOIN org_members m ON m.org_id=vp.org_id WHERE m.user_id=? AND m.status='active'`, userId) || null;
 }
+const PLANS = { launch: { limit: 1, featured: false, price_kobo: 0 }, standard: { limit: 3, featured: false, price_kobo: 2500000 }, featured: { limit: 10, featured: true, price_kobo: 4500000 }, premium: { limit: 999, featured: true, price_kobo: 12000000 } };
+function planForOrg(orgId) {
+  if (!orgId) return { plan: 'launch', expires_at: null, ...PLANS.launch };
+  const vp = q(`SELECT * FROM vendor_profiles WHERE org_id=?`, orgId); if (!vp) return { plan: 'launch', expires_at: null, ...PLANS.launch };
+  let plan = vp.plan || 'launch'; if (!PLANS[plan]) plan = 'launch';
+  if (vp.plan_expires_at && new Date(vp.plan_expires_at) < new Date()) plan = 'launch';
+  return { plan, expires_at: vp.plan_expires_at || null, ...PLANS[plan] };
+}
+function publishLimitError(v) {
+  if (!v.vendor_org_id || v.status === 'published') return null;
+  const pl = planForOrg(v.vendor_org_id);
+  const n = q(`SELECT COUNT(*) n FROM vehicles WHERE vendor_org_id=? AND status='published'`, v.vendor_org_id).n;
+  return n >= pl.limit ? `Listing limit reached on the ${pl.plan} plan (${pl.limit} published cars). Upgrade your dealer plan to publish more.` : null;
+}
+function activatePlan(purchase, ref, actorId) {
+  const days = { standard: 15, featured: 30, premium: 60 }[purchase.plan] || 0;
+  const exp = days ? new Date(Date.now() + days * 864e5).toISOString() : null;
+  run(`UPDATE vendor_profiles SET plan=?, plan_expires_at=?, updated_at=? WHERE org_id=?`, purchase.plan, exp, nowISO(), purchase.org_id);
+  run(`UPDATE plan_purchases SET status='activated', provider_ref=?, updated_at=? WHERE id=?`, ref || '', nowISO(), purchase.id);
+  audit(actorId, 'plan.activated', 'vendor', purchase.org_id, { plan: purchase.plan, purchase: purchase.id }, '');
+}
 function gateCheck(v) {
   const vendor = v.vendor_org_id ? q(`SELECT vp.status s FROM vendor_profiles vp WHERE org_id=?`, v.vendor_org_id) : null;
   const hasAuthority = !!q(`SELECT id FROM vehicle_media WHERE vehicle_id=? AND kind='document' AND label LIKE '%authority%'`, v.id)
@@ -112,6 +133,28 @@ function transitionDeal(d, to, actor, note) {
 
 const gzipCache = new Map();
 function gzipCached(file) { const st = statSync(file); const key = file + '|' + st.mtimeMs + '|' + st.size; let b = gzipCache.get(key); if (!b) { b = gzipSync(readFileSync(file), { level: 6 }); if (gzipCache.size > 40) gzipCache.clear(); gzipCache.set(key, b); } return b; }
+
+function applyProviderConfirmed(p, ref, actorId) {
+  if (!D.canTransitionPayment(p.status, 'provider_confirmed')) return false;
+  run(`UPDATE payment_intents SET status='provider_confirmed',confirmed_by=?,confirm_ref=?,provider_ref=?,updated_at=? WHERE id=?`, actorId, ref, ref, nowISO(), p.id);
+  const lock = q(`SELECT * FROM commercial_agreements WHERE deal_id=? AND status='locked' ORDER BY version DESC LIMIT 1`, p.deal_id);
+  if (lock) {
+    if (lock.ownership_type === 'company_owned') {
+      run(`INSERT INTO ledger_entries(id,deal_id,account,amount_kobo,memo,created_by,created_at) VALUES(?,?,?,?,?,?,?)`, uid('led_'), p.deal_id, 'revenue_owned_sale', lock.buyer_price_kobo, 'provider-confirmed sale ' + ref, actorId, nowISO());
+    } else {
+      run(`INSERT INTO ledger_entries(id,deal_id,account,amount_kobo,memo,created_by,created_at) VALUES(?,?,?,?,?,?,?)`, uid('led_'), p.deal_id, 'revenue_commission_spread', lock.company_fee_kobo, 'company fee/spread on ' + ref, actorId, nowISO());
+      run(`INSERT INTO ledger_entries(id,deal_id,account,amount_kobo,memo,created_by,created_at) VALUES(?,?,?,?,?,?,?)`, uid('led_'), p.deal_id, 'vendor_payable', -(lock.vendor_payout_kobo || 0), 'vendor payable (funds held by bank/provider, not app)', actorId, nowISO());
+    }
+  }
+  audit(actorId, 'payment.provider_confirmed', 'payment', p.id, { ref }, '');
+  return true;
+}
+const rateMap = new Map();
+function rateLimited(key, max, windowMs) {
+  const now = Date.now(); const arr = (rateMap.get(key) || []).filter((x) => now - x < windowMs);
+  if (arr.length >= max) { rateMap.set(key, arr); return true; }
+  arr.push(now); rateMap.set(key, arr); return false;
+}
 
 // ---------- routes ----------
 const server = http.createServer(async (req, res) => {
@@ -138,7 +181,9 @@ const server = http.createServer(async (req, res) => {
         let cacheControl = 'public, max-age=86400';
         if (rel === 'index.html' || rel === 'sw.js') cacheControl = 'no-cache';
         else if (rel.startsWith('assets/')) cacheControl = 'public, max-age=31536000, immutable';
-        const headers = { 'Content-Type': types[ext] || 'application/octet-stream', 'Cache-Control': cacheControl };
+        const headers = { 'Content-Type': types[ext] || 'application/octet-stream', 'Cache-Control': cacheControl, 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'strict-origin-when-cross-origin' };
+        if (ext === '.html') headers['Content-Security-Policy'] = "default-src 'self'; img-src 'self' data: blob: https:; style-src 'self' 'unsafe-inline'; script-src 'self'; font-src 'self'; connect-src 'self'; frame-ancestors 'self'; base-uri 'self'; form-action 'self'";
+        if (IS_PROD) headers['Strict-Transport-Security'] = 'max-age=15552000; includeSubDomains';
         if (ext === '.woff2') headers['Access-Control-Allow-Origin'] = '*';
         if (['.html', '.css', '.js', '.json', '.svg', '.webmanifest', '.txt'].includes(ext) && /\bgzip\b/.test(req.headers['accept-encoding'] || '')) { headers['Content-Encoding'] = 'gzip'; headers['Vary'] = 'Accept-Encoding'; res.writeHead(200, headers); return res.end(gzipCached(file)); }
         res.writeHead(200, headers);
@@ -150,6 +195,7 @@ const server = http.createServer(async (req, res) => {
     const route = path.slice('/api/v1/'.length);
     const seg = route.split('/').filter(Boolean);
     const B = req.method === 'POST' ? await body(req).catch((e) => { throw Object.assign(new Error(e.message), { code: 413 }); }) : {};
+    if (IS_PROD && req.method === 'POST' && req.headers.origin) { try { if (new URL(req.headers.origin).host !== req.headers.host) return err(res, 403, 'Cross-origin request blocked'); } catch { return err(res, 403, 'Cross-origin request blocked'); } }
 
     // ----- health / public -----
     if (route === 'health') return json(res, 200, { ok: true, service: 'managed-vehicle-marketplace', env: IS_PROD ? 'production' : 'development', demo_mode: DEMO_MODE, time: nowISO() });
@@ -182,7 +228,7 @@ const server = http.createServer(async (req, res) => {
       if (P.get('year_from')) { where.push('year>=?'); args.push(+P.get('year_from')); }
       if (P.get('year_to')) { where.push('year<=?'); args.push(+P.get('year_to')); }
       if (P.get('max_mileage')) { where.push('mileage<=?'); args.push(+P.get('max_mileage')); }
-      const sort = { price_asc: 'asking_price_kobo ASC', price_desc: 'asking_price_kobo DESC', year_desc: 'year DESC', mileage_asc: 'mileage ASC' }[P.get('sort')] || 'created_at DESC';
+      const sort = { price_asc: 'asking_price_kobo ASC', price_desc: 'asking_price_kobo DESC', year_desc: 'year DESC', mileage_asc: 'mileage ASC' }[P.get('sort')] || 'featured DESC, created_at DESC';
       const limit = Math.min(60, +(P.get('limit') || 30)), offset = +(P.get('offset') || 0);
       const rows = qa(`SELECT * FROM vehicles WHERE ${where.join(' AND ')} ORDER BY ${sort} LIMIT ? OFFSET ?`, ...args, limit, offset);
       return json(res, 200, { vehicles: rows.map(publicVehicleProjection), count: rows.length });
@@ -194,8 +240,68 @@ const server = http.createServer(async (req, res) => {
       return json(res, 200, { vehicle: publicVehicleProjection(v) });
     }
 
+    // ----- payment gateway webhooks (signature-verified; no session) -----
+    if (route === 'webhooks/paystack' && req.method === 'POST') {
+      if (!process.env.PAYSTACK_SECRET_KEY) return err(res, 503, 'Paystack not configured');
+      if (!verifyPaystackWebhook(req.rawBody || '', req.headers['x-paystack-signature'] || '')) return err(res, 401, 'Invalid Paystack signature');
+      let evt; try { evt = JSON.parse(req.rawBody || '{}'); } catch { return err(res, 400, 'Invalid JSON'); }
+      const data = evt.data || {};
+      if (evt.event === 'charge.success' && data.status === 'success') {
+        const ref = String(data.reference || '');
+        const pay = q(`SELECT * FROM payment_intents WHERE id=?`, ref);
+        if (pay) { applyProviderConfirmed(pay, ref, null); audit(null, 'payment.webhook_confirmed', 'payment', pay.id, { provider: 'paystack' }, ip); return json(res, 200, { received: true, status: 'provider_confirmed' }); }
+        const pur = q(`SELECT * FROM plan_purchases WHERE id=?`, ref);
+        if (pur && pur.status === 'created') { activatePlan(pur, ref, null); return json(res, 200, { received: true, plan_activated: pur.plan }); }
+      }
+      return json(res, 200, { received: true });
+    }
+    if (route === 'webhooks/flutterwave' && req.method === 'POST') {
+      if (!process.env.FLUTTERWAVE_SECRET_KEY) return err(res, 503, 'Flutterwave not configured');
+      if (!verifyFlutterwaveWebhook(req.headers['verif-hash'] || '')) return err(res, 401, 'Invalid Flutterwave signature');
+      const data = B.data || {};
+      if (data.status === 'successful' || data.status === 'success') {
+        const ref = String(data.tx_ref || '');
+        const pay = q(`SELECT * FROM payment_intents WHERE id=?`, ref);
+        if (pay) {
+          if (data.amount != null && Math.round(+data.amount * 100) !== pay.amount_kobo) return err(res, 422, 'Amount mismatch');
+          applyProviderConfirmed(pay, ref, null); audit(null, 'payment.webhook_confirmed', 'payment', pay.id, { provider: 'flutterwave' }, ip); return json(res, 200, { received: true, status: 'provider_confirmed' });
+        }
+        const pur = q(`SELECT * FROM plan_purchases WHERE id=?`, ref);
+        if (pur && pur.status === 'created') { activatePlan(pur, ref, null); return json(res, 200, { received: true, plan_activated: pur.plan }); }
+      }
+      return json(res, 200, { received: true });
+    }
+    // ----- reviews + finance applications (public read, moderated write) -----
+    if (route === 'public/reviews' && req.method === 'GET') {
+      const vid = P.get('vehicle_id') || '';
+      const rows = vid ? qa(`SELECT r.id,r.vehicle_id,r.rating,r.comment,r.created_at,u.display_name FROM reviews r JOIN users u ON u.id=r.user_id WHERE r.vehicle_id=? AND r.status='approved' ORDER BY r.created_at DESC LIMIT 50`, vid)
+        : qa(`SELECT r.id,r.vehicle_id,r.rating,r.comment,r.created_at,u.display_name FROM reviews r JOIN users u ON u.id=r.user_id WHERE r.status='approved' ORDER BY r.created_at DESC LIMIT 20`);
+      const agg = vid ? q(`SELECT AVG(rating) avg, COUNT(*) n FROM reviews WHERE vehicle_id=? AND status='approved'`, vid) : null;
+      return json(res, 200, { reviews: rows, aggregate: agg ? { avg: agg.avg ? +(+agg.avg).toFixed(1) : null, count: agg.n } : null });
+    }
+    if (route === 'reviews' && req.method === 'POST') {
+      const u = needUser(req, res, ['buyer', 'dealer_owner', 'vendor_individual']); if (!u) return;
+      const v = q(`SELECT * FROM vehicles WHERE id=?`, B.vehicle_id || ''); if (!v) return err(res, 404, 'Car not found');
+      const rating = Math.min(5, Math.max(1, Math.round(+B.rating || 5)));
+      if (q(`SELECT id FROM reviews WHERE vehicle_id=? AND user_id=?`, v.id, u.id)) return err(res, 422, 'You have already reviewed this car');
+      const id = uid('rev_');
+      run(`INSERT INTO reviews(id,vehicle_id,user_id,rating,comment,status,created_at) VALUES(?,?,?,?,?,?,?)`, id, v.id, u.id, rating, String(B.comment || '').slice(0, 1000), 'pending', nowISO());
+      audit(u.id, 'review.submitted', 'vehicle', v.id, { rating }, ip);
+      return json(res, 201, { ok: true, review_id: id, status: 'pending', message: 'Thank you — your review appears after moderation.' });
+    }
+    if (route === 'public/finance-applications' && req.method === 'POST') {
+      if (rateLimited('finapp:' + ip, 10, 60000)) return err(res, 429, 'Too many requests — please slow down');
+      const name = String(B.name || '').trim(), phone = String(B.phone || '').trim();
+      if (!name || !phone) return err(res, 422, 'Name and phone number are required');
+      const id = uid('fin_');
+      run(`INSERT INTO finance_applications(id,user_id,vehicle_id,name,phone,email,amount_kobo,deposit_kobo,months,monthly_kobo,status,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`,
+        id, B.user_id || null, B.vehicle_id || null, name.slice(0, 120), phone.slice(0, 40), String(B.email || '').slice(0, 120), +B.amount_kobo || 0, +B.deposit_kobo || 0, +B.months || 0, +B.monthly_kobo || 0, 'new', nowISO());
+      audit(null, 'finance.application', 'finance_application', id, {}, ip);
+      return json(res, 201, { ok: true, ref: id, message: `Application received ✓ Our finance team will call ${phone} shortly.` });
+    }
     // ----- auth -----
     if (route === 'auth/register' && req.method === 'POST') {
+      if (rateLimited('register:' + ip, 10, 600000)) return err(res, 429, 'Too many sign-up attempts — please wait a few minutes');
       const email = String(B.email || '').toLowerCase().trim(); const pwErr = D.validatePassword(B.password || '');
       if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return err(res, 422, 'Valid email required');
       if (pwErr) return err(res, 422, pwErr);
@@ -216,6 +322,7 @@ const server = http.createServer(async (req, res) => {
       return json(res, 201, { user: pub(q(`SELECT * FROM users WHERE id=?`, id)) });
     }
     if (route === 'auth/login' && req.method === 'POST') {
+      if (rateLimited('login:' + ip, 15, 600000)) return err(res, 429, 'Too many sign-in attempts — please wait a few minutes');
       const u = q(`SELECT * FROM users WHERE email=?`, String(B.email || '').toLowerCase().trim());
       if (!u || u.status !== 'active' || !verifyPassword(B.password || '', u.salt, u.password_hash)) return err(res, 401, 'Invalid email or password');
       if (u.totp_enabled && D.STAFF_ROLES.includes(u.role)) {
@@ -241,6 +348,7 @@ const server = http.createServer(async (req, res) => {
     }
     if (route === 'auth/me' && req.method === 'GET') { const u = currentUser(req); return json(res, 200, { user: u ? pub(u) : null }); }
     if (route === 'auth/otp/request' && req.method === 'POST') {
+      if (rateLimited('otp:' + ip, 5, 600000)) return err(res, 429, 'Too many code requests — please wait a few minutes');
       const email = String(B.email || '').toLowerCase().trim(); if (!email) return err(res, 422, 'Email required');
       const code = String(Math.floor(100000 + Math.random() * 900000));
       run(`INSERT INTO otps(id,email,code_hash,purpose,expires_at,created_at) VALUES(?,?,?,?,?,?)`, uid('otp_'), email, sha256(code), 'verify_email', new Date(Date.now() + 600000).toISOString(), nowISO());
@@ -259,9 +367,31 @@ const server = http.createServer(async (req, res) => {
       audit(u.id, 'auth.otp_verified_level1', 'user', u.id, {}, ip);
       return json(res, 200, { user: pub(q(`SELECT * FROM users WHERE id=?`, u.id)) });
     }
+    if (route === 'auth/otp/phone/request' && req.method === 'POST') {
+      const u = needUser(req, res); if (!u) return;
+      if (rateLimited('phoneotp:' + ip, 5, 600000)) return err(res, 429, 'Too many code requests — please wait a few minutes');
+      const phone = String(B.phone || u.phone || '').trim(); if (!phone) return err(res, 422, 'Phone number required');
+      const code = String(Math.floor(100000 + Math.random() * 900000));
+      run(`INSERT INTO otps(id,email,code_hash,purpose,expires_at,created_at) VALUES(?,?,?,?,?,?)`, uid('otp_'), phone, sha256(code), 'verify_phone', new Date(Date.now() + 600000).toISOString(), nowISO());
+      const msg = `Your Delgra Autos verification code is ${code}. It expires in 10 minutes.`;
+      const sms = await sendSms({ phone, text: msg }); const wa = await sendWhatsApp({ phone, text: msg });
+      return json(res, 200, { sent: true, sms_status: sms, whatsapp_status: wa, dev_code: IS_PROD ? undefined : code });
+    }
+    if (route === 'auth/otp/phone/verify' && req.method === 'POST') {
+      const u = needUser(req, res); if (!u) return;
+      const phone = String(B.phone || u.phone || '').trim();
+      const o = q(`SELECT * FROM otps WHERE email=? AND purpose='verify_phone' AND used_at IS NULL ORDER BY created_at DESC LIMIT 1`, phone);
+      if (!o || new Date(o.expires_at) < new Date()) return err(res, 422, 'Code expired — request a new one');
+      if (o.attempts >= 5) return err(res, 429, 'Too many attempts — request a new code');
+      if (sha256(B.code || '') !== o.code_hash) { run(`UPDATE otps SET attempts=attempts+1 WHERE id=?`, o.id); return err(res, 401, 'Wrong code'); }
+      run(`UPDATE otps SET used_at=? WHERE id=?`, nowISO(), o.id);
+      run(`UPDATE users SET phone=? , phone_verified=1, verification_level=MAX(verification_level,1), updated_at=? WHERE id=?`, phone, nowISO(), u.id);
+      audit(u.id, 'auth.phone_verified', 'user', u.id, {}, ip);
+      return json(res, 200, { user: pub(q(`SELECT * FROM users WHERE id=?`, u.id)) });
+    }
     if (route === 'auth/totp/setup' && req.method === 'POST') {
       const u = needUser(req, res, D.STAFF_ROLES); if (!u) return;
-      const secret = totpSecret(); run(`UPDATE users SET totp_secret=?,updated_at=? WHERE id=?`, secret, nowISO(), u.id);
+      const secret = totpSecret(); run(`UPDATE users SET totp_secret=?,updated_at=? WHERE id=?`, encryptSecret(secret), nowISO(), u.id);
       return json(res, 200, { secret, otpauth_url: otpauthUrl(secret, u.email) });
     }
     if (route === 'auth/totp/enable' && req.method === 'POST') {
@@ -306,6 +436,21 @@ const server = http.createServer(async (req, res) => {
       return json(res, 200, { notifications: list });
     }
     // ----- buyer -----
+    if (route === 'buyer/kyc/nin' && req.method === 'POST') {
+      const u = needUser(req, res, ['buyer', 'dealer_owner', 'vendor_individual']); if (!u) return;
+      const nin = String(B.nin || '').replace(/\D/g, '');
+      if (!/^\d{11}$/.test(nin)) return err(res, 422, 'A valid 11-digit NIN is required');
+      const out = await verifyNIN(nin); const id = uid('ver_');
+      if (out.verified) {
+        run(`INSERT INTO verifications(id,user_id,level,provider,status,result_code,nin_hash,nin_last4,decided_at,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)`, id, u.id, 2, 'nin_api', 'verified', out.ref || 'nin_ok', sha256(nin), nin.slice(-4), nowISO(), nowISO());
+        run(`UPDATE users SET verification_level=MAX(verification_level,2), updated_at=? WHERE id=?`, nowISO(), u.id);
+        audit(u.id, 'kyc.nin_verified', 'user', u.id, { provider: 'nin_api' }, ip);
+        return json(res, 200, { status: 'verified', level: 2, message: 'Identity verified at Level 2 ✓' });
+      }
+      run(`INSERT INTO verifications(id,user_id,level,provider,status,nin_hash,nin_last4,created_at) VALUES(?,?,?,?,?,?,?,?)`, id, u.id, 2, 'manual_document_review', 'pending', sha256(nin), nin.slice(-4), nowISO());
+      audit(u.id, 'kyc.nin_queued', 'user', u.id, { provider: out.provider }, ip);
+      return json(res, 200, { status: 'manual_review_required', message: 'NIN received securely (stored hashed). Our team will complete Level-2 review and update your account.' });
+    }
     if (route === 'buyer/verifications' && req.method === 'POST') {
       const u = needUser(req, res); if (!u) return;
       const id = uid('ver_');
@@ -322,6 +467,7 @@ const server = http.createServer(async (req, res) => {
     if (route === 'buyer/deals' && req.method === 'GET') { const u = needUser(req, res); if (!u) return; return json(res, 200, { deals: qa(`SELECT * FROM deals WHERE buyer_id=? ORDER BY created_at DESC`, u.id) }); }
 
     if (route === 'public/newsletter' && req.method === 'POST') {
+      if (rateLimited('news:' + ip, 10, 60000)) return err(res, 429, 'Too many requests — please slow down');
       const email = String(B.email || '').toLowerCase().trim();
       if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return err(res, 422, 'Please enter a valid email address.');
       run(`INSERT OR IGNORE INTO subscribers(id,email,created_at) VALUES(?,?,?)`, uid('sub_'), email, nowISO());
@@ -333,6 +479,7 @@ const server = http.createServer(async (req, res) => {
     }
     // ----- public sales leads: no account, no OTP — name + phone is enough (prototype storefront) -----
     if (route === 'public/leads' && req.method === 'POST') {
+      if (rateLimited('leads:' + ip, 20, 60000)) return err(res, 429, 'Too many requests — please slow down');
       const name = String(B.name || '').trim(); const phone = String(B.phone || '').trim();
       if (!name || phone.replace(/\D/g, '').length < 7) return err(res, 422, 'Please add your name and a valid phone number so we can call you back.');
       let vehicle = null;
@@ -495,13 +642,33 @@ const server = http.createServer(async (req, res) => {
       if (!transitionVehicle(v, 'submitted', u, 'vendor submit', res)) return;
       return json(res, 200, { ok: true, status: 'submitted' });
     }
+    if (route === 'vendor/plan' && req.method === 'GET') {
+      const u = needUser(req, res, ['dealer_owner', 'vendor_individual', 'dealer_staff']); if (!u) return;
+      const vp = vpFor(u.id); if (!vp) return err(res, 404, 'Dealer profile not found');
+      return json(res, 200, { org_id: vp.org_id, plan: planForOrg(vp.org_id), plans: PLANS, purchases: qa(`SELECT * FROM plan_purchases WHERE org_id=? ORDER BY created_at DESC LIMIT 20`, vp.org_id) });
+    }
+    if (route === 'vendor/plan/purchase' && req.method === 'POST') {
+      const u = needUser(req, res, ['dealer_owner', 'vendor_individual']); if (!u) return;
+      const vp = vpFor(u.id); if (!vp) return err(res, 404, 'Dealer profile not found');
+      const plan = String(B.plan || ''); if (!PLANS[plan]) return err(res, 422, 'Unknown plan');
+      const id = uid('pp_'); const price = PLANS[plan].price_kobo;
+      run(`INSERT INTO plan_purchases(id,org_id,plan,amount_kobo,status,provider,provider_ref,created_by,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?)`, id, vp.org_id, plan, price, 'created', B.provider || 'manual', '', u.id, nowISO(), nowISO());
+      if (price === 0) { activatePlan({ id, org_id: vp.org_id, plan }, '', u.id); return json(res, 201, { ok: true, purchase_id: id, activated: true, plan }); }
+      let gw = null;
+      if (B.provider === 'paystack' || B.provider === 'flutterwave') {
+        gw = await initializePayment({ provider: B.provider, amountKobo: price, email: u.email, reference: id, callbackUrl: B.callback_url || '' });
+        if (gw.ok) run(`UPDATE plan_purchases SET provider=?, provider_ref=?, updated_at=? WHERE id=?`, B.provider, id, nowISO(), id);
+      }
+      return json(res, 201, { ok: true, purchase_id: id, amount_kobo: price, plan, status: 'pending_confirmation', authorization_url: gw?.ok ? gw.authorization_url : null, gateway_error: gw && !gw.ok ? gw.error : null, message: 'Plan reserved. Complete payment with the gateway link, or our finance team confirms your bank transfer — the plan activates on confirmation.' });
+    }
     if (seg[0] === 'vendor' && seg[1] === 'vehicles' && seg[2] && seg[3] === 'publish' && req.method === 'POST') {
       const u = needUser(req, res); if (!u) return;
       const v = q(`SELECT * FROM vehicles WHERE id=?`, seg[2]); if (!v) return err(res, 404, 'Vehicle not found');
       const vp = vpFor(u.id);
       if (!vp || (v.vendor_org_id && v.vendor_org_id !== vp.org_id)) return err(res, 403, 'You can only publish your own vehicles');
+      const limitErr = publishLimitError(v); if (limitErr) return err(res, 422, limitErr);
       if (!DEMO_MODE) return err(res, 422, 'Strict mode: vehicles publish after inspection approval by admin.');
-      run(`UPDATE vehicles SET status='published',last_confirmed_at=?,updated_at=? WHERE id=?`, nowISO(), nowISO(), v.id);
+      run(`UPDATE vehicles SET status='published',featured=?,last_confirmed_at=?,updated_at=? WHERE id=?`, (B.featured && planForOrg(v.vendor_org_id).featured) ? 1 : (v.featured ? 1 : 0), nowISO(), nowISO(), v.id);
       run(`INSERT INTO vehicle_status_events(id,vehicle_id,from_status,to_status,actor_id,note,created_at) VALUES(?,?,?,?,?,?,?)`, uid('vs_'), v.id, v.status, 'published', u.id, 'Vendor publish (storefront)', nowISO());
       run(`INSERT INTO availability_confirmations(id,vehicle_id,confirmed_by,result,source,created_at) VALUES(?,?,?,?,?,?)`, uid('av_'), v.id, u.id, 'available','vendor_portal', nowISO());
       audit(u.id, 'vehicle.vendor_publish', 'vehicle', v.id, {}, ip);
@@ -579,8 +746,9 @@ const server = http.createServer(async (req, res) => {
         transitionVehicle(v, 'approved', u, 'approved for publication', res);
         return json(res, 200, { ok: true });
       }
+      if (B.action === 'publish') { const le = publishLimitError(v); if (le) return err(res, 422, le); }
       if (B.action === 'publish' && DEMO_MODE) {
-        run(`UPDATE vehicles SET status='published',updated_at=? WHERE id=?`, nowISO(), v.id);
+        run(`UPDATE vehicles SET status='published',featured=?,updated_at=? WHERE id=?`, (B.featured && planForOrg(v.vendor_org_id).featured) ? 1 : 0, nowISO(), v.id);
         run(`INSERT INTO vehicle_status_events(id,vehicle_id,from_status,to_status,actor_id,note,created_at) VALUES(?,?,?,?,?,?,?)`, uid('vs_'), v.id, v.status, 'published', u.id, 'DEMO_MODE publish (prototype)', nowISO());
         run(`INSERT INTO availability_confirmations(id,vehicle_id,confirmed_by,result,source,created_at) VALUES(?,?,?,?,?,?)`, uid('av_'), v.id, u.id, 'available','demo_publish', nowISO());
         audit(u.id, 'vehicle.demo_publish_bypass', 'vehicle', v.id, {}, ip);
@@ -592,6 +760,7 @@ const server = http.createServer(async (req, res) => {
         const cur = q(`SELECT * FROM vehicles WHERE id=?`, v.id);
         if (cur.status !== 'approved') return err(res, 422, `Vehicle must be approved first (currently ${cur.status})`);
         run(`INSERT INTO availability_confirmations(id,vehicle_id,confirmed_by,result,source,created_at) VALUES(?,?,?,?,?,?)`, uid('av_'), v.id, u.id, 'available', 'admin_publish', nowISO());
+        run(`UPDATE vehicles SET featured=? WHERE id=?`, (B.featured && planForOrg(cur.vendor_org_id).featured) ? 1 : 0, cur.id);
         transitionVehicle(cur, 'published', u, 'published', res);
         return json(res, 200, { ok: true });
       }
@@ -617,6 +786,17 @@ const server = http.createServer(async (req, res) => {
       const deals = st ? qa(`SELECT d.*,v.make,v.model,v.asking_price_kobo,v.ownership_type FROM deals d JOIN vehicles v ON v.id=d.vehicle_id WHERE d.status=? ORDER BY d.created_at DESC LIMIT 100`, st)
         : qa(`SELECT d.*,v.make,v.model,v.asking_price_kobo,v.ownership_type FROM deals d JOIN vehicles v ON v.id=d.vehicle_id ORDER BY d.created_at DESC LIMIT 100`);
       return json(res, 200, { deals });
+    }
+    if (seg[0] === 'deals' && seg[2] && seg[3] === 'delivery' && req.method === 'POST') {
+      const u = needUser(req, res, ['operations', 'super_admin', 'dealer_owner', 'vendor_individual']); if (!u) return;
+      const d = q(`SELECT * FROM deals WHERE id=?`, seg[2]); if (!d) return err(res, 404, 'Deal not found');
+      const vp = vpFor(u.id); const isStaff = ['operations', 'super_admin'].includes(u.role);
+      if (!isStaff && (!vp || vp.org_id !== d.vendor_org_id)) return err(res, 403, 'Only operations or the selling dealer can update delivery');
+      const status = String(B.status || ''); if (!['dispatched', 'in_transit', 'delivered'].includes(status)) return err(res, 422, 'Status must be dispatched, in_transit or delivered');
+      run(`UPDATE deals SET delivery_status=?, delivery_note=?, updated_at=? WHERE id=?`, status, String(B.note || '').slice(0, 500), nowISO(), d.id);
+      run(`INSERT INTO deal_events(id,deal_id,actor_id,action,note,created_at) VALUES(?,?,?,?,?,?)`, uid('de_'), d.id, u.id, 'delivery:' + status, String(B.note || '').slice(0, 500), nowISO());
+      audit(u.id, 'deal.delivery', 'deal', d.id, { status }, ip);
+      return json(res, 200, { ok: true, delivery_status: status });
     }
     if (seg[0] === 'admin' && seg[1] === 'deals' && seg[2] && seg[3] === 'transition' && req.method === 'POST') {
       const u = needUser(req, res, ['operations','listing_manager','super_admin','support']); if (!u) return;
@@ -689,24 +869,24 @@ const server = http.createServer(async (req, res) => {
       audit(u.id, 'payment.intent_created', 'deal', d.id, { payment: id, note: 'orchestration only, no custody' }, ip);
       return json(res, 201, { payment_id: id, amount_kobo: lock.buyer_price_kobo, warning: 'Funds must move via the validated bank/provider route outside this app. This system never holds buyer money.' });
     }
+    if (seg[0] === 'payments' && seg[2] === 'gateway-link' && req.method === 'POST') {
+      const u = needUser(req, res); if (!u) return;
+      const pay = q(`SELECT * FROM payment_intents WHERE id=?`, seg[1]); if (!pay) return err(res, 404, 'Payment not found');
+      const deal = q(`SELECT * FROM deals WHERE id=?`, pay.deal_id);
+      if (!(deal && deal.buyer_id === u.id) && !D.STAFF_ROLES.includes(u.role)) return err(res, 403, 'Only the buyer or finance staff can open the payment link');
+      const provider = B.provider === 'flutterwave' ? 'flutterwave' : 'paystack';
+      const gw = await initializePayment({ provider, amountKobo: pay.amount_kobo, email: u.email, reference: pay.id, callbackUrl: B.callback_url || '' });
+      if (!gw.ok) return err(res, 503, gw.error);
+      run(`UPDATE payment_intents SET provider=?, provider_ref=?, updated_at=? WHERE id=?`, provider, pay.id, nowISO(), pay.id);
+      audit(u.id, 'payment.gateway_link', 'payment', pay.id, { provider }, ip);
+      return json(res, 200, { ok: true, provider, authorization_url: gw.authorization_url, reference: pay.id });
+    }
     if (seg[0] === 'admin' && seg[1] === 'payments' && seg[2] && seg[3] === 'confirm' && req.method === 'POST') {
       const u = needUser(req, res, ['finance','super_admin']); if (!u) return;
       const p = q(`SELECT * FROM payment_intents WHERE id=?`, seg[2]); if (!p) return err(res, 404, 'Payment not found');
       if (!B.provider_ref) return err(res, 422, 'Provider/bank confirmation reference required — screenshots are NOT proof');
       if (!D.canTransitionPayment(p.status, 'provider_confirmed')) return err(res, 422, `Payment cannot be confirmed from ${p.status}`);
-      run(`UPDATE payment_intents SET status='provider_confirmed',confirmed_by=?,confirm_ref=?,provider_ref=?,updated_at=? WHERE id=?`, u.id, B.provider_ref, B.provider_ref, nowISO(), p.id);
-      // ledger: receivable recognition is accounting's call; record management entries
-      const d = q(`SELECT * FROM deals WHERE id=?`, p.deal_id);
-      const lock = q(`SELECT * FROM commercial_agreements WHERE deal_id=? AND status='locked' ORDER BY version DESC LIMIT 1`, p.deal_id);
-      if (lock) {
-        if (lock.ownership_type === 'company_owned') {
-          run(`INSERT INTO ledger_entries(id,deal_id,account,amount_kobo,memo,created_by,created_at) VALUES(?,?,?,?,?,?,?)`, uid('led_'), p.deal_id, 'revenue_owned_sale', lock.buyer_price_kobo, 'provider-confirmed sale ' + B.provider_ref, u.id, nowISO());
-        } else {
-          run(`INSERT INTO ledger_entries(id,deal_id,account,amount_kobo,memo,created_by,created_at) VALUES(?,?,?,?,?,?,?)`, uid('led_'), p.deal_id, 'revenue_commission_spread', lock.company_fee_kobo, 'company fee/spread on ' + B.provider_ref, u.id, nowISO());
-          run(`INSERT INTO ledger_entries(id,deal_id,account,amount_kobo,memo,created_by,created_at) VALUES(?,?,?,?,?,?,?)`, uid('led_'), p.deal_id, 'vendor_payable', -(lock.vendor_payout_kobo || 0), 'vendor payable (funds held by bank/provider, not app)', u.id, nowISO());
-        }
-      }
-      audit(u.id, 'payment.provider_confirmed', 'payment', p.id, { ref: B.provider_ref }, ip);
+      applyProviderConfirmed(p, B.provider_ref, u.id);
       return json(res, 200, { ok: true, status: 'provider_confirmed' });
     }
     if (seg[0] === 'admin' && seg[1] === 'payments' && seg[2] && seg[3] === 'reconcile' && req.method === 'POST') {
@@ -835,6 +1015,49 @@ const server = http.createServer(async (req, res) => {
     if (route === 'admin/cases' && req.method === 'GET') {
       const u = needUser(req, res, D.STAFF_ROLES); if (!u) return;
       return json(res, 200, { cases: qa(`SELECT * FROM support_cases ORDER BY created_at DESC`) });
+    }
+    if (route === 'admin/reviews' && req.method === 'GET') {
+      const u = needUser(req, res, ['operations', 'super_admin']); if (!u) return;
+      return json(res, 200, { reviews: qa(`SELECT r.*,u.display_name,u.email FROM reviews r JOIN users u ON u.id=r.user_id ORDER BY r.created_at DESC LIMIT 100`) });
+    }
+    if (seg[0] === 'admin' && seg[1] === 'reviews' && seg[2] && req.method === 'POST') {
+      const u = needUser(req, res, ['operations', 'super_admin']); if (!u) return;
+      const r = q(`SELECT * FROM reviews WHERE id=?`, seg[2]); if (!r) return err(res, 404, 'Review not found');
+      const status = B.decision === 'reject' ? 'rejected' : 'approved';
+      run(`UPDATE reviews SET status=? WHERE id=?`, status, r.id); audit(u.id, 'review.moderated', 'review', r.id, { status }, ip);
+      return json(res, 200, { ok: true, status });
+    }
+    if (route === 'admin/plan-purchases' && req.method === 'GET') {
+      const u = needUser(req, res, ['finance', 'super_admin', 'operations']); if (!u) return;
+      return json(res, 200, { purchases: qa(`SELECT pp.*,vp.legal_name FROM plan_purchases pp JOIN vendor_profiles vp ON vp.org_id=pp.org_id ORDER BY pp.created_at DESC LIMIT 50`) });
+    }
+    if (seg[0] === 'admin' && seg[1] === 'plan-purchases' && seg[2] && seg[3] === 'confirm' && req.method === 'POST') {
+      const u = needUser(req, res, ['finance', 'super_admin']); if (!u) return;
+      const pur = q(`SELECT * FROM plan_purchases WHERE id=?`, seg[2]); if (!pur) return err(res, 404, 'Purchase not found');
+      if (pur.status !== 'created') return err(res, 422, 'Purchase already ' + pur.status);
+      if (!B.provider_ref) return err(res, 422, 'Confirmation reference required');
+      activatePlan(pur, B.provider_ref, u.id);
+      return json(res, 200, { ok: true, plan: pur.plan, status: 'activated' });
+    }
+    if (route === 'admin/finance-applications' && req.method === 'GET') {
+      const u = needUser(req, res, ['finance', 'operations', 'super_admin']); if (!u) return;
+      return json(res, 200, { applications: qa(`SELECT * FROM finance_applications ORDER BY created_at DESC LIMIT 100`) });
+    }
+    if (route === 'admin/analytics' && req.method === 'GET') {
+      const u = needUser(req, res, ['super_admin', 'operations', 'finance', 'listing']); if (!u) return;
+      const c = (sql) => q(sql).n;
+      return json(res, 200, { analytics: {
+        vehicles_by_status: qa(`SELECT status, COUNT(*) n FROM vehicles GROUP BY status`),
+        deals_by_status: qa(`SELECT status, COUNT(*) n FROM deals GROUP BY status`),
+        published_cars: c(`SELECT COUNT(*) n FROM vehicles WHERE status='published'`),
+        total_deals: c(`SELECT COUNT(*) n FROM deals`),
+        completed_deals: c(`SELECT COUNT(*) n FROM deals WHERE status='completed'`),
+        leads: c(`SELECT COUNT(*) n FROM leads`),
+        revenue_kobo: c(`SELECT COALESCE(SUM(amount_kobo),0) n FROM ledger_entries WHERE account LIKE 'revenue%'`),
+        pending_reviews: c(`SELECT COUNT(*) n FROM reviews WHERE status='pending'`),
+        new_finance_applications: c(`SELECT COUNT(*) n FROM finance_applications WHERE status='new'`),
+        active_plans: qa(`SELECT plan, COUNT(*) n FROM vendor_profiles GROUP BY plan`),
+      } });
     }
     if (route === 'admin/verifications' && req.method === 'GET') {
       const u = needUser(req, res, ['operations','listing_manager','super_admin','support']); if (!u) return;
