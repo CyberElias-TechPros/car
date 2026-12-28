@@ -88,7 +88,7 @@ export default {
 };
 """
 
-ASYNC_FNS = ['currentUser','setSession','needUser','notify','publicVehicleProjection','freshPublished','vpFor','planForOrg','publishLimitError','activatePlan','gateCheck','transitionVehicle','transitionDeal','applyProviderConfirmed']
+ASYNC_FNS = ['currentUser','setSession','needUser','notify','publicVehicleProjection','vehiclesBulk','freshPublished','vpFor','planForOrg','publishLimitError','activatePlan','gateCheck','transitionVehicle','transitionDeal','applyProviderConfirmed']
 AWAIT_SET = set(ASYNC_FNS) | {'q','qa','run','audit','runBackup'}
 
 def rep(old, new, label):
@@ -119,7 +119,7 @@ for fn in ASYNC_FNS:
     rep(f'function {fn}(', f'async function {fn}(', f'async {fn}')
 
 # 4) pre-fix special call sites (before scanner)
-rep("rows.map(publicVehicleProjection)", "await Promise.all(rows.map(async (v) => publicVehicleProjection(v)))", 'public map')
+rep("rows.map((v) => publicVehicleProjection(v, __bulk))", "await Promise.all(rows.map(async (v) => publicVehicleProjection(v, __bulk)))", 'public map')
 rep("qa(`SELECT id FROM users WHERE role IN ('operations','super_admin')`).forEach((o) => notify(o.id,",
     "for (const o of qa(`SELECT id FROM users WHERE role IN ('operations','super_admin')`)) await notify(o.id,", 'lead forEach open')
 rep("`${name} (${phone}) — ${vehicle ? vehicle.make + ' ' + vehicle.model : B.type || 'general enquiry'}`));",

@@ -28,6 +28,7 @@
 - [x] 2026-12-28 — Full remaining-roadmap pass: gateway refunds, auto-renew plans, NDPA export/close, Web Push (VAPID), scheduled backups, finance-applications + analytics admin UI, vendor delivery UI, SEO/a11y baseline, Cloudflare Worker port + harness.
 - [x] 2026-12-28 — **Implement-all pass (Phase 2 + code-buildable Phase 3)**: magic-byte uploads, composite login limiter, sliding sessions + revoke-others + change-password, webhook idempotency dedupe, `nairaToKobo` string parser, renewal dunning, CSV injection escaping, bank-change maker-checker (UI+API), `prompt()` money actions → inline ref forms, buyer viewing requests, guest→account merge, admin system-health tab, role-aware push deep links, invite password-reset OTP, admin-initiated password reset, `DEMO_MODE` production guard (request-time 503), health readiness (`db_ok`+providers), contrast/autocomplete/drawer a11y, header notification bell. Value-adds: price-drop alerts, vendor analytics, deal document vault, inspection booking, dealer aggregate ratings, sold-price transparency, subscriber digest, service reminders. NEW `migrations/007_ops.sql`; tests 27+17 green; live-verified on preview.
 - [x] 2026-12-28 — **Worker generator incident fixed**: CSV formula-injection regex (`/"/g`) derailed the await scanner (no regex-literal awareness) and silently dropped awaits in the cron block; line rewritten regex-free + harness caught it (17/17 after fix). Scanner hardening tracked as T-157.
+- [x] 2026-12-28 — **Load-reduction pass**: batched public-vehicle projection (3 queries/vehicle → 3 total via `vehiclesBulk`), 30s server cache for public GETs (cookie-bypass, cleared on mutation, `Cache-Control: public, max-age=30`), static cache headers (car images 7d + 30d SWR, fonts 30d), `poweredByHeader:false` + explicit compression, Inter font preload, and **portal code-splitting** — Buyer/Vendor/Inspector/Admin (+30 subcomponents) moved to lazy `portals.jsx` chunk (`components/portals.jsx` via `gen-storefront.py`); public pages no longer download portal JS. Live-verified: cache HIT on repeat, chunk serves 200, all pages 200, tests 27+17 green.
 - [x] Earlier — gateways/webhooks, KYC (NIN manual+API), phone OTP, plans, reviews, finance applications, delivery API, legal pages, cookie consent, security hardening, motex-parity storefront designs (Home 1/2/3), self-hosted fonts/fast-loading, seed/demo data, docs pack.
 
 ## 2. Phase 1 — Launch blockers (owner config + legal; code is ready)
@@ -79,7 +80,7 @@
 
 ### Performance
 - [ ] T-143 (P2) Replace fixed 700ms preloader with readiness-based hide (cap ~300ms) (A-33).
-- [ ] T-144 (P1) Route-level code-splitting for portals; responsive `srcset` for car images; consider `next/image` for storefront photos (A-34).
+- [~] T-144 (P1) Route-level code-splitting for portals; responsive `srcset` for car images; consider `next/image` for storefront photos (A-34). ✓ 2026-12-28 load-reduction pass: portals code-split into lazy chunk (public initial JS −62KB raw / −15KB gz; portal chunk 63KB loads only on portal routes); remaining: responsive srcset / next-image for car photos.
 
 ### SEO
 - [ ] T-145 (P1) Per-route metadata for catch-all views (about/services/blog posts/pricing/faq/team/shop/legal) (A-35).

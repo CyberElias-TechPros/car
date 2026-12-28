@@ -15,4 +15,8 @@ rep("function App() {", "export default function App() {", 'export App')
 rep("if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});\ncreateRoot(document.getElementById('root')).render(<App />);\n", '', 'drop bootstrap')
 header = "'use client';\n// Full Delgra Autos storefront + portals (client app), ported from web/src/main.jsx.\n// Navigation: real history paths + per-route remount + scroll management (Next-like).\n"
 (ROOT / 'components/Storefront.jsx').write_text(header + src)
+portals = (ROOT / 'web/src/portals.jsx').read_text()
+assert portals.count("from './main.jsx'") == 1, portals.count("from './main.jsx'")
+(ROOT / 'components/portals.jsx').write_text(portals.replace("from './main.jsx'", "from './Storefront.jsx'"))
+print('components/portals.jsx regenerated')
 print('components/Storefront.jsx regenerated')
