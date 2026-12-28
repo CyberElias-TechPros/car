@@ -40,9 +40,9 @@ function carImage(v) {
   const up = (v.media || []).find((m) => m.url);
   if (up) return up.url;
   const luxury = ['Mercedes-Benz', 'Lexus'].includes(v.make);
-  if (v.body_type === 'SUV') return (v.model || '').includes('RX') || (v.model || '').includes('Highlander') ? '/cars/suv-white.jpg' : '/cars/suv-dark.jpg';
-  if (luxury) return '/cars/luxury-sedan-dark.jpg';
-  return '/cars/sedan-silver.jpg';
+  if (v.body_type === 'SUV') return (v.model || '').includes('RX') || (v.model || '').includes('Highlander') ? '/cars/suv-white.webp' : '/cars/suv-dark.webp';
+  if (luxury) return '/cars/luxury-sedan-dark.webp';
+  return '/cars/sedan-silver.webp';
 }
 const Badge = ({ children, tone }) => <span className={`badge ${tone || ''}`}>{children}</span>;
 
@@ -129,22 +129,22 @@ function Counter({ to, label, icon }) {
 }
 
 const HERO_SLIDES = [
-  { img: '/cars/hero.jpg', kicker: 'Welcome To Delgra Autos!', title: 'Best Way To Find Your Dream Car', sub: 'Inspected quality cars at honest prices — verified documents, certified condition, nationwide delivery.' },
-  { img: '/cars/suv-white.jpg', kicker: 'Family-Ready SUVs', title: 'Space, Power & Peace of Mind', sub: 'From Toyota Highlander to Lexus RX — every SUV on our lot passes a full professional inspection first.' },
-  { img: '/cars/luxury-sedan-dark.jpg', kicker: 'Executive Class', title: 'Luxury Sedans, Ready To Drive', sub: 'Mercedes-Benz and Lexus comfort with verified history. Test drive today at our Port Harcourt showroom.' },
+  { img: '/cars/hero.webp', kicker: 'Welcome To Delgra Autos!', title: 'Best Way To Find Your Dream Car', sub: 'Inspected quality cars at honest prices — verified documents, certified condition, nationwide delivery.' },
+  { img: '/cars/suv-white.webp', kicker: 'Family-Ready SUVs', title: 'Space, Power & Peace of Mind', sub: 'From Toyota Highlander to Lexus RX — every SUV on our lot passes a full professional inspection first.' },
+  { img: '/cars/luxury-sedan-dark.webp', kicker: 'Executive Class', title: 'Luxury Sedans, Ready To Drive', sub: 'Mercedes-Benz and Lexus comfort with verified history. Test drive today at our Port Harcourt showroom.' },
 ];
 const BLOG_POSTS = [
-  { id: 'inspect-before-you-buy', title: 'Why Every Smart Buyer Inspects Before Paying', img: '/cars/suv-dark.jpg', date: 'Buyer\'s Guide', excerpt: 'The checks that separate a bargain from a money pit — and what our inspectors look for on every car.', body: ['A car can look perfect on the outside and still hide expensive problems. Before you pay for any used car, a physical inspection should cover the engine and transmission, electrics, brakes, steering and suspension, tyres, bodywork and a road test.', 'At Delgra Autos every vehicle is inspected before it is offered for sale, and the conditions are recorded: accident history, repainting, known faults and service history are disclosed to you upfront. Ask for the inspection highlights during your viewing — a confident seller will always share them.', 'Our advice: never rely on photos alone, always see the car (or send someone you trust), confirm the documents match the VIN and engine number, and budget a little for first servicing. Buy the car that was checked, not just the car that photographs well.'] },
-  { id: 'nigeria-used-vs-foreign-used', title: 'Nigeria-Used vs Foreign-Used: Which Should You Choose?', img: '/cars/sedan-silver.jpg', date: 'Buying Tips', excerpt: 'Both can be excellent — the difference is condition, not origin. Here is how to judge each one fairly.', body: ['Foreign-used cars (often called Tokunbo) typically arrive with lower mileage and factory-fresh interiors, but shipping and clearing costs are reflected in the price, and their history abroad can be harder to verify.', 'Nigeria-used cars you can inspect in person, meet the owner, and verify every document locally. With a proper inspection and service history, a good Nigeria-used car can outlast a poorly chosen foreign-used one.', 'At Delgra Autos we stock both, and every car — regardless of origin — passes the same inspection and document verification before sale. Judge the individual car, its condition report and its price, not the label.'] },
-  { id: 'sell-your-car-faster', title: 'Five Ways To Sell Your Car Faster (Without Dropping Your Price)', img: '/cars/coupe-sport.jpg', date: 'Seller\'s Corner', excerpt: 'Clean photos, honest disclosure and the right price window — what actually moves a car quickly in PH.', body: ['First impressions sell cars: clean the car inside and out, remove clutter, and photograph it in daylight from every angle — including the dashboard with the true mileage.', 'Be upfront about faults. Buyers in Port Harcourt have been burned before, so a seller who discloses a fault and prices fairly earns trust fast — and the right buyer will close quickly.', 'Or let us do the work: Delgra Autos markets your car to ready buyers, handles all enquiries and viewings, and settles your agreed amount when it sells. You focus on your day; we focus on your car.'] },
+  { id: 'inspect-before-you-buy', title: 'Why Every Smart Buyer Inspects Before Paying', img: '/cars/suv-dark.webp', date: 'Buyer\'s Guide', excerpt: 'The checks that separate a bargain from a money pit — and what our inspectors look for on every car.', body: ['A car can look perfect on the outside and still hide expensive problems. Before you pay for any used car, a physical inspection should cover the engine and transmission, electrics, brakes, steering and suspension, tyres, bodywork and a road test.', 'At Delgra Autos every vehicle is inspected before it is offered for sale, and the conditions are recorded: accident history, repainting, known faults and service history are disclosed to you upfront. Ask for the inspection highlights during your viewing — a confident seller will always share them.', 'Our advice: never rely on photos alone, always see the car (or send someone you trust), confirm the documents match the VIN and engine number, and budget a little for first servicing. Buy the car that was checked, not just the car that photographs well.'] },
+  { id: 'nigeria-used-vs-foreign-used', title: 'Nigeria-Used vs Foreign-Used: Which Should You Choose?', img: '/cars/sedan-silver.webp', date: 'Buying Tips', excerpt: 'Both can be excellent — the difference is condition, not origin. Here is how to judge each one fairly.', body: ['Foreign-used cars (often called Tokunbo) typically arrive with lower mileage and factory-fresh interiors, but shipping and clearing costs are reflected in the price, and their history abroad can be harder to verify.', 'Nigeria-used cars you can inspect in person, meet the owner, and verify every document locally. With a proper inspection and service history, a good Nigeria-used car can outlast a poorly chosen foreign-used one.', 'At Delgra Autos we stock both, and every car — regardless of origin — passes the same inspection and document verification before sale. Judge the individual car, its condition report and its price, not the label.'] },
+  { id: 'sell-your-car-faster', title: 'Five Ways To Sell Your Car Faster (Without Dropping Your Price)', img: '/cars/coupe-sport.webp', date: 'Seller\'s Corner', excerpt: 'Clean photos, honest disclosure and the right price window — what actually moves a car quickly in PH.', body: ['First impressions sell cars: clean the car inside and out, remove clutter, and photograph it in daylight from every angle — including the dashboard with the true mileage.', 'Be upfront about faults. Buyers in Port Harcourt have been burned before, so a seller who discloses a fault and prices fairly earns trust fast — and the right buyer will close quickly.', 'Or let us do the work: Delgra Autos markets your car to ready buyers, handles all enquiries and viewings, and settles your agreed amount when it sells. You focus on your day; we focus on your car.'] },
 ];
 const CATEGORIES = [
-  ['Sedan', '/cars/sedan-silver.jpg', { body_type: 'Sedan' }], ['SUV', '/cars/suv-white.jpg', { body_type: 'SUV' }],
-  ['Hatchback', '/cars/sedan-silver.jpg', { body_type: 'Hatchback' }], ['Coupe', '/cars/coupe-sport.jpg', { body_type: 'Coupe' }],
-  ['Pickup', '/cars/suv-dark.jpg', { body_type: 'Pickup' }], ['Van / MPV', '/cars/suv-white.jpg', { body_type: 'Van' }],
-  ['Luxury', '/cars/luxury-sedan-dark.jpg', { premium: '1' }], ['Hybrid', '/cars/sedan-silver.jpg', { fuel: 'Hybrid' }],
-  ['Electric', '/cars/coupe-sport.jpg', { fuel: 'Electric' }], ['Sports', '/cars/coupe-sport.jpg', { body_type: 'Coupe' }],
-  ['Crossover', '/cars/suv-dark.jpg', { body_type: 'SUV' }], ['Family Cars', '/cars/suv-white.jpg', { body_type: 'SUV' }],
+  ['Sedan', '/cars/sedan-silver.webp', { body_type: 'Sedan' }], ['SUV', '/cars/suv-white.webp', { body_type: 'SUV' }],
+  ['Hatchback', '/cars/sedan-silver.webp', { body_type: 'Hatchback' }], ['Coupe', '/cars/coupe-sport.webp', { body_type: 'Coupe' }],
+  ['Pickup', '/cars/suv-dark.webp', { body_type: 'Pickup' }], ['Van / MPV', '/cars/suv-white.webp', { body_type: 'Van' }],
+  ['Luxury', '/cars/luxury-sedan-dark.webp', { premium: '1' }], ['Hybrid', '/cars/sedan-silver.webp', { fuel: 'Hybrid' }],
+  ['Electric', '/cars/coupe-sport.webp', { fuel: 'Electric' }], ['Sports', '/cars/coupe-sport.webp', { body_type: 'Coupe' }],
+  ['Crossover', '/cars/suv-dark.webp', { body_type: 'SUV' }], ['Family Cars', '/cars/suv-white.webp', { body_type: 'SUV' }],
 ];
 
 function Home({ notify, init = {} }) {
@@ -215,7 +215,7 @@ function Home({ notify, init = {} }) {
 
     {/* ===== ABOUT ===== */}
     <section className="wrap mx-about">
-      <div className="mx-about-img"><img src="/cars/suv-dark.jpg" alt="Delgra Autos showroom car" loading="lazy" />
+      <div className="mx-about-img"><img src="/cars/suv-dark.webp" alt="Delgra Autos showroom car" loading="lazy" />
         <div className="mx-about-badge"><span>🚗</span><b>Quality Service<br />You Can Trust</b></div></div>
       <div>
         <p className="eyebrow">★ About Us</p><h2>Port Harcourt's Trusted <span>Car Dealer</span> & Marketplace.</h2>
@@ -260,13 +260,13 @@ function Home({ notify, init = {} }) {
     </section>
 
     {/* ===== VIDEO ===== */}
-    <section className="mx-video" style={{ backgroundImage: 'url(/cars/hero.jpg)' }}>
+    <section className="mx-video" style={{ backgroundImage: 'url(/cars/hero.webp)' }}>
       <button className="mx-play" aria-label="Play showroom tour" onClick={() => setVideoOpen(true)}>▶</button>
       <p>Take a tour of our showroom</p>
     </section>
     {videoOpen && <div className="mx-modal" onClick={() => setVideoOpen(false)}><div className="mx-modal-box" onClick={(e) => e.stopPropagation()}>
       <button className="mx-modal-x" onClick={() => setVideoOpen(false)}>✕</button>
-      <img src={['/cars/hero.jpg','/cars/suv-white.jpg','/cars/luxury-sedan-dark.jpg','/cars/sedan-silver.jpg'][vSlide]} alt="Delgra Autos showroom" />
+      <img src={['/cars/hero.webp','/cars/suv-white.webp','/cars/luxury-sedan-dark.webp','/cars/sedan-silver.webp'][vSlide]} alt="Delgra Autos showroom" />
       <p><strong>Delgra Autos Showroom — Port Harcourt</strong><br /><span className="muted">Inspected cars, honest prices, keys ready today. Call {PHONE_DISPLAY}</span></p>
       <div className="mx-hero-dots dark">{[0,1,2,3].map((i) => <button key={i} className={i === vSlide ? 'on' : ''} onClick={() => setVSlide(i)} aria-label={`Showroom photo ${i + 1}`} />)}</div>
     </div></div>}
@@ -290,7 +290,7 @@ function Home({ notify, init = {} }) {
     <section className="mx-choose"><div className="wrap mx-choose-grid">
       <div><p className="eyebrow light">★ Why Choose Us</p><h2>We Are Dedicated To Provide Quality Service</h2>
         <p className="mx-choose-p">Buying a car in Nigeria should not be a gamble. Delgra Autos stands behind every vehicle — inspected, documented and delivered with care.</p>
-        <img className="mx-choose-img" src="/cars/suv-white.jpg" alt="Quality inspected car" loading="lazy" /></div>
+        <img className="mx-choose-img" src="/cars/suv-white.webp" alt="Quality inspected car" loading="lazy" /></div>
       <div className="mx-choose-items">
         {[['01', '🚗', 'Best Quality Cars', 'Every car passes a full professional inspection — engine, transmission, brakes, electrics and road test — before it is offered for sale.'],
           ['02', '🔧', 'Certified Inspections', 'Trained inspectors verify condition, mileage and documents. The report is shared with you at viewing.'],
@@ -335,7 +335,7 @@ function Home({ notify, init = {} }) {
         <div className="row wrap">
           <button className="btn accent" onClick={async () => { if (installEvt) { installEvt.prompt(); } else { alert('On Android Chrome: tap the ⋮ menu → "Install app" (or "Add to Home screen"). On iPhone Safari: Share → "Add to Home Screen".'); } }}>📱 Install App</button>
           <a className="btn whatsapp" href={WA_LINK} target="_blank" rel="noreferrer">💬 Chat On WhatsApp</a></div></div>
-      <img src="/cars/hero.jpg" alt="Delgra Autos app" loading="lazy" />
+      <img src="/cars/hero.webp" alt="Delgra Autos app" loading="lazy" />
     </div></section>
 
     <section className="cta-band"><div className="wrap center">
@@ -441,7 +441,7 @@ function AboutPage() {
   return (<main>
     <section className="page-hero"><div className="wrap"><p className="eyebrow light">★ About Us</p><h1>Port Harcourt's Trusted Car Dealer</h1><p>{BRAND} — inspected quality cars, verified documents, honest prices, nationwide delivery.</p></div></section>
     <section className="wrap split">
-      <img className="split-img" src="/cars/hero.jpg" alt="Delgra Autos showroom" loading="lazy" />
+      <img className="split-img" src="/cars/hero.webp" alt="Delgra Autos showroom" loading="lazy" />
       <div><h2>Buy With Total Confidence</h2>
         <p>Buying a car shouldn't be a gamble. That's why every vehicle we sell passes a professional physical inspection and document verification before it reaches you — and why we show you the report.</p>
         <ul className="tick-list">
@@ -870,7 +870,7 @@ function useFavCmp() {
 }
 function PageBanner({ title, crumb }) {
   return (<section className="mx2-banner">
-    <img src="/cars/hero.jpg" alt="" />
+    <img src="/cars/hero.webp" alt="" />
     <div className="mx2-banner-shade" />
     <div className="wrap mx2-banner-inner">
       <h1>{title}</h1>
@@ -954,14 +954,14 @@ function AppBand() {
       <p>Save the Delgra app to your home screen for instant access to fresh arrivals, price drops and your saved cars — no app-store download needed.</p>
       <div className="row wrap">{evt ? <button className="btn accent" onClick={async () => { evt.prompt(); await evt.userChoice; setEvt(null); }}>📱 Install App — Free</button> : <button className="btn accent" onClick={() => alert('On Android Chrome: tap ⋮ → "Add to Home screen". On iPhone Safari: tap Share → "Add to Home Screen".')}>📱 Add To Home Screen</button>}
       <a className="btn outline-light" href={WA_LINK} target="_blank" rel="noreferrer">💬 WhatsApp Us</a></div></div>
-    <img src="/cars/suv-dark.jpg" alt="Delgra Autos SUV" loading="lazy" />
+    <img src="/cars/suv-dark.webp" alt="Delgra Autos SUV" loading="lazy" />
   </div></section>);
 }
 function CitiesGrid({ list }) {
   const counts = {};
   list.forEach((v) => { const c = v.city || 'Port Harcourt'; counts[c] = (counts[c] || 0) + 1; });
   const cities = Object.entries(counts).sort((a, b) => b[1] - a[1]).slice(0, 6);
-  const imgs = ['/cars/sedan-silver.jpg', '/cars/suv-white.jpg', '/cars/luxury-sedan-dark.jpg', '/cars/suv-dark.jpg', '/cars/coupe-sport.jpg', '/cars/hero.jpg'];
+  const imgs = ['/cars/sedan-silver.webp', '/cars/suv-white.webp', '/cars/luxury-sedan-dark.webp', '/cars/suv-dark.webp', '/cars/coupe-sport.webp', '/cars/hero.webp'];
   if (!cities.length) return null;
   return (<section className="wrap"><SecHead eyebrow="Nearby Listings" title="Listings By Your City" />
     <div className="mx2-city-grid">{cities.map(([city, n], i) => (
@@ -978,7 +978,7 @@ function ChooseLight() {
   return (<section className="wrap"><div className="mx2-choose-light">
     <div><p className="eyebrow">Why Choose Us</p><h2>We Are Dedicated To Providing Quality Service</h2>
       <p className="muted">Buying a car should feel exciting, not risky. From inspection to documentation to delivery, our team handles every step so you can simply choose your car and drive.</p>
-      <img className="mx2-choose-img" src="/cars/suv-white.jpg" alt="Quality inspected SUV" loading="lazy" /></div>
+      <img className="mx2-choose-img" src="/cars/suv-white.webp" alt="Quality inspected SUV" loading="lazy" /></div>
     <div className="mx2-choose-items2">{items.map(([ic, t, b], i) => (
       <div className="mx2-choose-item2" key={t}><span className="mx2-choose-num2">0{i + 1}</span><span className="mx2-choose-icon2">{ic}</span><h3>{t}</h3><p>{b}</p></div>))}
     </div></div></section>);
@@ -1005,7 +1005,7 @@ function Home2() {
   const stats = meta?.stats || {};
   return (<main>
     <section className="mx2-hero2">
-      <img src="/cars/hero.jpg" alt="" />
+      <img src="/cars/hero.webp" alt="" />
       <div className="mx2-hero2-shade" />
       <div className="wrap mx2-hero2-inner">
         <p className="hero-eyebrow">Welcome To Delgra Autos!</p>
@@ -1021,7 +1021,7 @@ function Home2() {
       </div></section>
     <LatestCars list={list} favs={favs} compares={compares} />
     <section className="wrap mx-about">
-      <div className="mx-about-img"><img src="/cars/suv-white.jpg" alt="Delgra Autos inspected SUV" loading="lazy" />
+      <div className="mx-about-img"><img src="/cars/suv-white.webp" alt="Delgra Autos inspected SUV" loading="lazy" />
         <div className="mx-about-badge"><span>🏆</span><div><strong>10+ Years Of</strong><br />Quality Service</div></div></div>
       <div><p className="eyebrow">About Us</p><h2>Port Harcourt&apos;s Trusted <span>Car Dealer Marketplace</span></h2>
         <p className="muted">Delgra Autos brings buyers, verified dealers and professional inspectors together — so you can buy a car that has been checked, graded and documented before money changes hands.</p>
@@ -1065,7 +1065,7 @@ function Home3() {
           <div className="mx2-hero3-proof"><span>✓ Inspected Cars</span><span>✓ Verified Documents</span><span>✓ Nationwide Delivery</span></div>
         </div>
         <div className="mx2-hero3-img">
-          <img src="/cars/luxury-sedan-dark.jpg" alt="Luxury sedan at Delgra Autos" />
+          <img src="/cars/luxury-sedan-dark.webp" alt="Luxury sedan at Delgra Autos" />
           <div className="mx2-hero3-badge"><strong>{stats.cars_in_stock || 0}+</strong><span>Quality Cars In Stock</span></div>
         </div>
       </div>
@@ -1077,7 +1077,7 @@ function Home3() {
         <p className="muted">Delgra Autos connects you to inspected cars from our own showroom and verified partner dealers. Every vehicle is checked before sale and sold with coordinated support until handover.</p>
         <ul className="mx2-ticks"><li>Professional inspection on every car</li><li>Transparent condition &amp; accident history disclosure</li><li>Secure payment and full documentation support</li></ul>
         <button className="btn accent" onClick={() => go('/how')}>Discover More →</button></div>
-      <div className="mx-about-img"><img src="/cars/suv-dark.jpg" alt="Inspected SUV at Delgra Autos" loading="lazy" />
+      <div className="mx-about-img"><img src="/cars/suv-dark.webp" alt="Inspected SUV at Delgra Autos" loading="lazy" />
         <div className="mx-about-badge"><span>🛡️</span><div><strong>Inspected &amp; Certified</strong><br />Every Single Car</div></div></div>
     </section>
     <LatestCars list={list} favs={favs} compares={compares} />
@@ -1187,7 +1187,7 @@ function DealerSingle({ orgId, notify }) {
   const name = dealer?.name || 'Delgra Partner Dealer';
   const initials = name.split(' ').map((w) => w[0]).slice(0, 2).join('');
   return (<main>
-    <section className="mx2-dealer-banner"><img src="/cars/hero.jpg" alt="" /><div className="mx2-banner-shade" /></section>
+    <section className="mx2-dealer-banner"><img src="/cars/hero.webp" alt="" /><div className="mx2-banner-shade" /></section>
     <section className="wrap mx2-dealer-layout">
       <div className="mx2-dealer-main">
         <div className="mx2-dealer-head">
@@ -1244,27 +1244,27 @@ function DealersPage() {
 
 // ---------------- Services (Motex service + service-single designs) ----------------
 const SERVICES2 = [
-  { slug: 'inspection', icon: '🔍', title: 'Pre-Purchase Inspection', img: '/cars/suv-white.jpg', short: 'Buying a car elsewhere? Our certified inspectors check engine, transmission, body, electrics and road-worthiness — with a written report before you pay.',
+  { slug: 'inspection', icon: '🔍', title: 'Pre-Purchase Inspection', img: '/cars/suv-white.webp', short: 'Buying a car elsewhere? Our certified inspectors check engine, transmission, body, electrics and road-worthiness — with a written report before you pay.',
     body: ['A professional inspection is the difference between a bargain and a money pit. Our inspectors physically examine the car: engine and transmission health, cooling system, brakes, steering and suspension, tyres, electrics, bodywork and paint, accident-damage signs, and a road test.', 'You receive a clear written report covering accident history, repainting, known faults, service history and an honest condition grade — everything you need to negotiate fairly and buy with confidence, whether the car is ours or another seller\'s.'],
     points: ['Engine & transmission diagnostics', 'Accident damage & repaint checks', 'Electrical system full scan', 'Brake, steering & suspension test', 'Road test with written report'],
     process: [['Book', 'Call or WhatsApp with the car\'s location and details.'], ['Inspect', 'Our inspector attends, tests and photographs everything.'], ['Report', 'You get the full written report — then decide with confidence.']] },
-  { slug: 'engine-service', icon: '🔧', title: 'Engine & Transmission Service', img: '/cars/luxury-sedan-dark.jpg', short: 'Servicing, diagnostics and repairs through our trusted workshop partners — keep your car healthy long after purchase day.',
+  { slug: 'engine-service', icon: '🔧', title: 'Engine & Transmission Service', img: '/cars/luxury-sedan-dark.webp', short: 'Servicing, diagnostics and repairs through our trusted workshop partners — keep your car healthy long after purchase day.',
     body: ['Beyond buying and selling, Delgra Autos supports owners with servicing and repair coordination through vetted workshop partners: routine maintenance, engine diagnostics, transmission service and fault rectification.', 'Every job is scoped in writing before work begins, with parts and labour itemised — the same transparency you get on our car inspections, applied to keeping your car on the road.'],
     points: ['Full servicing & oil changes', 'Engine diagnostics & fault finding', 'Transmission service & repairs', 'Suspension & brake overhaul', 'Genuine parts, itemised billing'],
     process: [['Diagnose', 'We identify the fault and quote in writing first.'], ['Approve', 'You approve the itemised quote before any work.'], ['Drive', 'Collect your serviced car, road-tested and washed.']] },
-  { slug: 'sourcing', icon: '🎯', title: 'Special Car Sourcing', img: '/cars/coupe-sport.jpg', short: 'Tell us the exact make, model and budget you want. We find it, inspect it, verify the documents and bring it to your doorstep anywhere in Nigeria.',
+  { slug: 'sourcing', icon: '🎯', title: 'Special Car Sourcing', img: '/cars/coupe-sport.webp', short: 'Tell us the exact make, model and budget you want. We find it, inspect it, verify the documents and bring it to your doorstep anywhere in Nigeria.',
     body: ['Looking for a specific car that is not on our lot today? Our sourcing team searches our dealer network and private sellers, then puts any candidate through the same inspection and document verification as our own stock.', 'You approve the car only after seeing the inspection report and full details — and payment is coordinated securely through Delgra Autos until handover.'],
     points: ['Exact make, model & trim search', 'Inspection before you commit', 'Document & ownership verification', 'Secure coordinated payment', 'Delivery to your city'],
     process: [['Brief us', 'Share the car, budget and must-haves on WhatsApp.'], ['We find & inspect', 'Candidates are inspected and fully documented.'], ['You approve', 'Approve the report, pay, and we deliver.']] },
-  { slug: 'sell', icon: '💰', title: 'Sell Your Car', img: '/cars/sedan-silver.jpg', short: 'Free valuation, professional photography and marketing to ready buyers. We handle enquiries and viewings — you get paid when your car sells.',
+  { slug: 'sell', icon: '💰', title: 'Sell Your Car', img: '/cars/sedan-silver.webp', short: 'Free valuation, professional photography and marketing to ready buyers. We handle enquiries and viewings — you get paid when your car sells.',
     body: ['Selling privately means endless calls, unqualified buyers and wasted weekends. Delgra Autos markets your car to verified buyers, handles all enquiries and viewing appointments, and negotiates within your agreed price.', 'Your car is photographed professionally, listed across our channels with an honest condition summary, and every serious buyer is qualified before any viewing. When it sells, settlement is coordinated securely.'],
     points: ['Free written valuation', 'Professional photos & marketing', 'Qualified buyers only', 'We handle all viewings', 'Secure settlement on sale'],
     process: [['Valuation', 'Tell us about your car — get a fair price guide free.'], ['List & market', 'Professional photos, listing and buyer outreach.'], ['Sold & settled', 'We close the sale and settle your agreed amount.']] },
-  { slug: 'delivery', icon: '🚚', title: 'Nationwide Delivery', img: '/cars/suv-dark.jpg', short: 'Bought from us and live in Lagos, Abuja or anywhere in Nigeria? We coordinate insured transport of your car to your city, documented door-to-door.',
+  { slug: 'delivery', icon: '🚚', title: 'Nationwide Delivery', img: '/cars/suv-dark.webp', short: 'Bought from us and live in Lagos, Abuja or anywhere in Nigeria? We coordinate insured transport of your car to your city, documented door-to-door.',
     body: ['Distance should never stop you buying the right car. Delgra Autos coordinates insured vehicle transport from Port Harcourt to Lagos, Abuja, Bayelsa, Akwa Ibom and other cities across Nigeria.', 'Your car is inspected and photographed before dispatch, transported by vetted carriers, and handed over against a signed delivery note with all documents.'],
     points: ['Insured transport partners', 'Pre-dispatch inspection & photos', 'Lagos, Abuja & nationwide', 'Signed delivery documentation', 'Live updates while in transit'],
     process: [['Confirm', 'Approve your car and delivery address.'], ['Dispatch', 'Inspected, photographed and loaded for transport.'], ['Handover', 'Signed delivery at your doorstep, documents included.']] },
-  { slug: 'finance', icon: '💳', title: 'Finance Guidance', img: '/cars/hero.jpg', short: 'Plan your purchase properly: use our calculator on any car page to work out deposit and monthly payments, then talk to us about financing options.',
+  { slug: 'finance', icon: '💳', title: 'Finance Guidance', img: '/cars/hero.webp', short: 'Plan your purchase properly: use our calculator on any car page to work out deposit and monthly payments, then talk to us about financing options.',
     body: ['Most buyers do not need to pay the full price upfront. Our finance calculator shows realistic monthly estimates for any car on our lot, so you can choose a deposit and repayment period that fit your budget.', 'Speak to our team after running your numbers — we will guide you on the practical next steps, required documents and total cost, with no hidden charges.'],
     points: ['Instant monthly payment estimates', 'Flexible deposit & term options', 'Clear total-cost breakdown', 'Document checklist guidance', 'No hidden charges, ever'],
     process: [['Calculate', 'Use the calculator on any car page.'], ['Talk to us', 'We explain options against your budget.'], ['Drive sooner', 'Finance your car and spread the cost monthly.']] },
@@ -1292,7 +1292,7 @@ function ServiceSingle({ slug }) {
         <img className="mx2-svc-hero" src={svc.img} alt={svc.title} />
         <h2>{svc.icon} {svc.title}</h2>
         {svc.body.map((p, i) => <p key={i} className="muted">{p}</p>)}
-        <div className="mx2-svc-imgrow"><img src="/cars/sedan-silver.jpg" alt="" loading="lazy" /><img src="/cars/suv-dark.jpg" alt="" loading="lazy" /></div>
+        <div className="mx2-svc-imgrow"><img src="/cars/sedan-silver.webp" alt="" loading="lazy" /><img src="/cars/suv-dark.webp" alt="" loading="lazy" /></div>
         <h3>Our Work Process</h3>
         <div className="mx2-process">{svc.process.map(([t, b], i) => (
           <div className="mx2-process-step" key={t}><span>0{i + 1}</span><h4>{t}</h4><p>{b}</p></div>))}
@@ -1329,7 +1329,7 @@ function FaqPage() {
     <PageBanner title="Frequently Asked Questions" crumb="Faq" />
     <section className="wrap mx2-faq-layout">
       <div className="mx2-faq-side">
-        <img src="/cars/suv-dark.jpg" alt="Delgra Autos customer car" loading="lazy" />
+        <img src="/cars/suv-dark.webp" alt="Delgra Autos customer car" loading="lazy" />
         <div className="mx2-side-card mx2-help-card"><h4>Still Have Questions?</h4><p>Call or WhatsApp our Port Harcourt sales team — Mon–Sat, 8am–7pm.</p>
           <a className="btn accent block" href={PHONE_LINK}>📞 {PHONE_DISPLAY}</a></div>
       </div>
@@ -1397,14 +1397,14 @@ function PricingPage() {
 
 // ---------------- Shop page (Motex shop design) ----------------
 const PARTS = [
-  { id: 1, name: 'Engine Oil & Filter Service Kit', cat: 'Engine', img: '/parts/engine.jpg', price: 45000, was: 55000 },
-  { id: 2, name: 'Turbocharger Assembly — Petrol', cat: 'Engine', img: '/parts/engine.jpg', price: 390000 },
-  { id: 3, name: 'Alloy Wheel Set — 17" (Set of 4)', cat: 'Wheels & Tyres', img: '/parts/tyres.jpg', price: 320000, was: 380000 },
-  { id: 4, name: 'Premium SUV Tyres — Pair', cat: 'Wheels & Tyres', img: '/parts/tyres.jpg', price: 180000 },
-  { id: 5, name: 'Car Battery 70Ah — Heavy Duty', cat: 'Electrical', img: '/parts/battery.jpg', price: 95000, was: 115000 },
-  { id: 6, name: 'Alternator & Starter Service Kit', cat: 'Electrical', img: '/parts/battery.jpg', price: 145000 },
-  { id: 7, name: 'Full Detailing & Car Care Kit', cat: 'Car Care', img: '/parts/care-kit.jpg', price: 38000 },
-  { id: 8, name: 'Interior Care Bundle — Leather & Trim', cat: 'Car Care', img: '/parts/care-kit.jpg', price: 52000, was: 64000 },
+  { id: 1, name: 'Engine Oil & Filter Service Kit', cat: 'Engine', img: '/parts/engine.webp', price: 45000, was: 55000 },
+  { id: 2, name: 'Turbocharger Assembly — Petrol', cat: 'Engine', img: '/parts/engine.webp', price: 390000 },
+  { id: 3, name: 'Alloy Wheel Set — 17" (Set of 4)', cat: 'Wheels & Tyres', img: '/parts/tyres.webp', price: 320000, was: 380000 },
+  { id: 4, name: 'Premium SUV Tyres — Pair', cat: 'Wheels & Tyres', img: '/parts/tyres.webp', price: 180000 },
+  { id: 5, name: 'Car Battery 70Ah — Heavy Duty', cat: 'Electrical', img: '/parts/battery.webp', price: 95000, was: 115000 },
+  { id: 6, name: 'Alternator & Starter Service Kit', cat: 'Electrical', img: '/parts/battery.webp', price: 145000 },
+  { id: 7, name: 'Full Detailing & Car Care Kit', cat: 'Car Care', img: '/parts/care-kit.webp', price: 38000 },
+  { id: 8, name: 'Interior Care Bundle — Leather & Trim', cat: 'Car Care', img: '/parts/care-kit.webp', price: 52000, was: 64000 },
 ];
 function ShopPage() {
   const [cat, setCat] = useState('All'); const [sort, setSort] = useState('default');

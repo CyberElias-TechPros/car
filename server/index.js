@@ -10,6 +10,7 @@ import * as D from './domain.js';
 import { hashPassword, verifyPassword, randomToken, hashToken, totpSecret, verifyTotp, otpauthUrl } from './security.js';
 import { sendEmail, sendSms, sha256 } from './providers.js';
 import { dirname } from 'node:path';
+import { gzipSync } from 'node:zlib';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const PORT = process.env.PORT || 8787;
@@ -109,6 +110,9 @@ function transitionDeal(d, to, actor, note) {
   return true;
 }
 
+const gzipCache = new Map();
+function gzipCached(file) { const st = statSync(file); const key = file + '|' + st.mtimeMs + '|' + st.size; let b = gzipCache.get(key); if (!b) { b = gzipSync(readFileSync(file), { level: 6 }); if (gzipCache.size > 40) gzipCache.clear(); gzipCache.set(key, b); } return b; }
+
 // ---------- routes ----------
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x'); const path = url.pathname; const P = url.searchParams;
@@ -129,9 +133,16 @@ const server = http.createServer(async (req, res) => {
       if (existsSync(dist)) {
         let rel = path === '/' ? 'index.html' : normalize(path.replace(/^\/+/, ''));
         if (!existsSync(join(dist, rel)) || statSync(join(dist, rel)).isDirectory()) rel = 'index.html';
-        const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.webmanifest': 'application/manifest+json' };
-        res.writeHead(200, { 'Content-Type': types[extname(rel)] || 'application/octet-stream' });
-        return res.end(readFileSync(join(dist, rel)));
+        const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.webp': 'image/webp', '.woff2': 'font/woff2', '.txt': 'text/plain', '.webmanifest': 'application/manifest+json' };
+        const ext = extname(rel).toLowerCase(); const file = join(dist, rel);
+        let cacheControl = 'public, max-age=86400';
+        if (rel === 'index.html' || rel === 'sw.js') cacheControl = 'no-cache';
+        else if (rel.startsWith('assets/')) cacheControl = 'public, max-age=31536000, immutable';
+        const headers = { 'Content-Type': types[ext] || 'application/octet-stream', 'Cache-Control': cacheControl };
+        if (ext === '.woff2') headers['Access-Control-Allow-Origin'] = '*';
+        if (['.html', '.css', '.js', '.json', '.svg', '.webmanifest', '.txt'].includes(ext) && /\bgzip\b/.test(req.headers['accept-encoding'] || '')) { headers['Content-Encoding'] = 'gzip'; headers['Vary'] = 'Accept-Encoding'; res.writeHead(200, headers); return res.end(gzipCached(file)); }
+        res.writeHead(200, headers);
+        return res.end(readFileSync(file));
       }
       return json(res, 200, { app: 'Managed Vehicle Marketplace API', hint: 'Run npm run build:web for the UI, or npm run dev:web (Vite proxies /api here).', health: '/api/v1/health' });
     }
