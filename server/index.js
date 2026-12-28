@@ -151,6 +151,9 @@ const server = http.createServer(async (req, res) => {
                  partner_dealers: q(`SELECT COUNT(*) n FROM vendor_profiles WHERE status='approved'`).n,
                  active_zones: q(`SELECT COUNT(*) n FROM zones WHERE tier='active'`).n },
         recent_sold: qa(`SELECT v.make,v.model,v.year,v.city,v.state,d.updated_at sold_at FROM deals d JOIN vehicles v ON v.id=d.vehicle_id WHERE d.status='completed' ORDER BY d.updated_at DESC LIMIT 3`),
+        models_by_make: (() => { const m = {}; for (const r of qa(`SELECT DISTINCT make,model FROM vehicles WHERE status='published' ORDER BY make,model`)) (m[r.make] ??= []).push(r.model); return m; })(),
+        dealers: qa(`SELECT vp.org_id, vp.legal_name name, vp.city, vp.state, vp.kind, COUNT(v.id) listings FROM vendor_profiles vp LEFT JOIN vehicles v ON v.vendor_org_id=vp.org_id AND v.status='published' WHERE vp.status='approved' GROUP BY vp.org_id ORDER BY listings DESC LIMIT 8`),
+        blog_count: 3,
         makes: qa(`SELECT DISTINCT make FROM vehicles WHERE status='published' ORDER BY make`).map((r) => r.make),
         zones: qa(`SELECT * FROM zones ORDER BY state,city`),
         confirm_window_days: D.CONFIRM_WINDOW_DAYS, pilot_hub: 'Port Harcourt, Rivers State',
@@ -161,6 +164,8 @@ const server = http.createServer(async (req, res) => {
       const where = [`status='published'`]; const args = [];
       const add = (col, key, like) => { const v = P.get(key); if (v) { where.push(like ? `${col} LIKE ?` : `${col}=?`); args.push(like ? `%${v}%` : v); } };
       add('make', 'make'); add('model', 'model', true); add('body_type', 'body_type'); add('fuel', 'fuel'); add('transmission', 'transmission'); add('state', 'state'); add('city', 'city');
+      add('usage_category', 'usage_category'); add('vendor_org_id', 'vendor_org_id');
+      if (P.get('q')) { where.push('(make LIKE ? OR model LIKE ? OR trim LIKE ?)'); const qq = '%' + P.get('q') + '%'; args.push(qq, qq, qq); }
       if (P.get('min_kobo')) { where.push('asking_price_kobo>=?'); args.push(+P.get('min_kobo')); }
       if (P.get('max_kobo')) { where.push('asking_price_kobo<=?'); args.push(+P.get('max_kobo')); }
       if (P.get('year_from')) { where.push('year>=?'); args.push(+P.get('year_from')); }
@@ -305,6 +310,16 @@ const server = http.createServer(async (req, res) => {
     }
     if (route === 'buyer/deals' && req.method === 'GET') { const u = needUser(req, res); if (!u) return; return json(res, 200, { deals: qa(`SELECT * FROM deals WHERE buyer_id=? ORDER BY created_at DESC`, u.id) }); }
 
+    if (route === 'public/newsletter' && req.method === 'POST') {
+      const email = String(B.email || '').toLowerCase().trim();
+      if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return err(res, 422, 'Please enter a valid email address.');
+      run(`INSERT OR IGNORE INTO subscribers(id,email,created_at) VALUES(?,?,?)`, uid('sub_'), email, nowISO());
+      return json(res, 201, { ok: true, message: 'Subscribed ✓ Fresh arrivals will land in your inbox.' });
+    }
+    if (route === 'admin/subscribers' && req.method === 'GET') {
+      const u = needUser(req, res, D.STAFF_ROLES); if (!u) return;
+      return json(res, 200, { subscribers: qa(`SELECT * FROM subscribers ORDER BY created_at DESC LIMIT 200`) });
+    }
     // ----- public sales leads: no account, no OTP — name + phone is enough (prototype storefront) -----
     if (route === 'public/leads' && req.method === 'POST') {
       const name = String(B.name || '').trim(); const phone = String(B.phone || '').trim();

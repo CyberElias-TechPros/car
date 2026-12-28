@@ -12,8 +12,8 @@ frictionless buying journey, and `DEMO_MODE` on.
 ## Placeholders to swap when the client signs (1-line changes)
 | Placeholder | Where |
 |---|---|
-| Brand name "Prime Auto Motors" | `BRAND` in web/src/main.jsx; page title in web/index.html |
-| Phone/WhatsApp +234 800 000 0000 | `PHONE_*` / `WA_LINK` in web/src/main.jsx |
+| Brand name "DELGRA AUTOS" | `BRAND` in web/src/main.jsx; page title in web/index.html |
+| Phone/WhatsApp +234 905 862 8386 | `PHONE_*` / `WA_LINK` in web/src/main.jsx |
 | Showroom address/hours | Header util-bar, footer, AboutPage |
 | Sample cars, prices, photos | Seed data (`server/seed.js`, SEED_DEMO=1 only) + web/public/cars/*.jpg (AI-generated illustrative photos) |
 | Sample testimonials & stats | Home sections in web/src/main.jsx — replace with the client's real reviews/numbers before public launch |

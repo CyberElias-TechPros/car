@@ -42,8 +42,8 @@ export function seedIfEmpty() {
       uid('vp_'), orgId, u.id, kind, name, '0800DEMO000', 'Rivers','Port Harcourt','Obio/Akpor','Demo Bank','0001', approved?1:0, approved?nowISO():null, approved?'approved':'draft', nowISO(), nowISO());
     return orgId;
   };
-  mkUser('vendor@demo.local','dealer_owner','Demo Dealer PH');
-  const vendorOrg = mkVendor('vendor@demo.local', 'Demo Motors PH (SEED)', 'dealer', true);
+  mkUser('vendor@demo.local','dealer_owner','Delgra Partner Dealer');
+  const vendorOrg = mkVendor('vendor@demo.local', 'Delgra Autos Partner Centre', 'dealer', true);
 
   const vehicles = [
     ['Toyota','Camry',2019,'SE','Nigeria-used','Petrol','Automatic','Sedan',1850000000,'2.5L','FWD',5],
@@ -63,7 +63,7 @@ export function seedIfEmpty() {
     const lgas = ['Obio/Akpor','Port Harcourt City','Eleme','Ikot Ekpene'];
     run(`INSERT INTO vehicles(id,ownership_type,vendor_org_id,seller_of_record,make,model,year,trim,vin,engine_no,engine_size,body_type,seating,drivetrain,fuel,transmission,mileage,mileage_source,usage_category,origin,known_owners,service_history,accident_history,repainting,repairs,known_faults,spare_key,state,city,lga,inspection_location,asking_price_kobo,negotiable,description_public,features_json,status,last_confirmed_at,created_by,is_seed,created_at,updated_at)
          VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-      id, idx === 9 ? 'company_owned' : 'third_party', idx === 9 ? null : vendorOrg, idx === 9 ? 'Marketplace company (seed-owned)' : 'Demo Motors PH (SEED)',
+      id, idx === 9 ? 'company_owned' : 'third_party', idx === 9 ? null : vendorOrg, idx === 9 ? 'Marketplace company (seed-owned)' : 'Delgra Autos Partner Centre',
       make, model, year, trim, `1HGCM82633A${String(100000+idx)}`, `ENG${idx}0001`, eng, bodyT, seats, drive, fuel, trans,
       42000 + idx * 7300, 'Dashboard at inspection (seed)', usage, idx%2?'Japan':'Nigeria', idx%2?'2':'1',
       'Partial (seed)', 'No accident disclosed (seed)', '', 'Minor stone chips noted', 'None known (seed)', 1,

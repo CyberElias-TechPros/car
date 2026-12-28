@@ -26,11 +26,15 @@ async function uploadFile(file, kind, visibility, vehicle_id) {
   return post('media', { data_url, kind, visibility, vehicle_id });
 }
 
-// ---------------- Public storefront (dealership prototype) ----------------
-const BRAND = 'Prime Auto Motors';
-const PHONE_DISPLAY = '+234 800 000 0000';
-const PHONE_LINK = 'tel:+2348000000000';
-const WA_LINK = 'https://wa.me/2348000000000?text=' + encodeURIComponent('Hello Prime Auto Motors, I saw a car on your website and I would like to enquire.');
+// ---------------- Public storefront (Delgra Autos) ----------------
+const BRAND = 'DELGRA AUTOS';
+const PHONE_DISPLAY = '+234 905 862 8386';
+const PHONE_LINK = 'tel:+2349058628386';
+const WA_LINK = 'https://wa.me/2349058628386?text=' + encodeURIComponent('Hello Delgra Autos, I saw a car on your website and I would like to enquire.');
+const getFavs = () => { try { return JSON.parse(localStorage.getItem('da_favs') || '[]'); } catch { return []; } };
+const getCompare = () => { try { return JSON.parse(localStorage.getItem('da_compare') || '[]'); } catch { return []; } };
+function toggleFav(id) { let a = getFavs(); a = a.includes(id) ? a.filter((x) => x !== id) : [...a, id]; localStorage.setItem('da_favs', JSON.stringify(a)); dispatchEvent(new Event('fav-changed')); return a; }
+function toggleCompare(id) { let a = getCompare(); if (a.includes(id)) a = a.filter((x) => x !== id); else if (a.length >= 3) { alert('You can compare up to 3 cars at a time.'); return a; } else a = [...a, id]; localStorage.setItem('da_compare', JSON.stringify(a)); dispatchEvent(new Event('compare-changed')); return a; }
 
 function carImage(v) {
   const up = (v.media || []).find((m) => m.url);
@@ -42,30 +46,44 @@ function carImage(v) {
 }
 const Badge = ({ children, tone }) => <span className={`badge ${tone || ''}`}>{children}</span>;
 
-function VehicleCard({ v }) {
+function VehicleCard({ v, favs, compares }) {
+  const isFav = favs.includes(v.id), isCmp = compares.includes(v.id);
   return (
-    <article className="car-card">
-      <button className="car-img-btn" onClick={() => go('/vehicle/' + v.id)} aria-label={`View ${v.make} ${v.model}`}>
-        <img src={carImage(v)} alt={`${v.year} ${v.make} ${v.model}`} loading="lazy" />
-        <span className="car-badge seller">{v.seller_badge || (v.ownership_type === 'company_owned' ? 'Showroom Stock' : 'Partner Verified')}</span>
-        <span className="car-badge inspected">✓ Inspected</span>
-      </button>
-      <div className="car-body">
-        <div className="stars">★★★★★ <span>· Inspected {fmtDate(v.inspection_summary?.inspected_at)}</span></div>
-        <button className="car-title" onClick={() => go('/vehicle/' + v.id)}>{v.year} {v.make} {v.model} {v.trim}</button>
-        <ul className="car-specs">
-          <li>⚙️ {v.transmission}</li><li>🛣️ {v.mileage?.toLocaleString()} km</li><li>⛽ {v.fuel}</li><li>📍 {v.city}</li>
-        </ul>
-        <div className="car-foot">
-          <span className="car-price">{naira(v.asking_price_kobo)}</span>
-          <span className="row">
-            <a className="icon-call" href={PHONE_LINK} aria-label="Call sales">📞</a>
-            <button className="btn small" onClick={() => go('/vehicle/' + v.id)}>Details →</button>
-          </span>
+    <article className="mx-car-card">
+      <div className="mx-car-imgwrap">
+        <img src={carImage(v)} alt={`${v.year} ${v.make} ${v.model}`} loading="lazy" onClick={() => go('/vehicle/' + v.id)} />
+        <span className="mx-status">{v.usage_category?.includes('Foreign') ? 'Foreign Used' : 'Nigeria Used'}</span>
+        <span className="mx-seller-badge">{v.seller_badge || 'Partner Verified'}</span>
+        <div className="mx-car-btns">
+          <button className={isFav ? 'on' : ''} aria-label="Save to favourites" onClick={() => toggleFav(v.id)}>{isFav ? '❤️' : '🤍'}</button>
+          <button className={isCmp ? 'on' : ''} aria-label="Add to compare" onClick={() => toggleCompare(v.id)}>⇄</button>
         </div>
+      </div>
+      <div className="mx-car-body">
+        <h4><button className="mx-car-title" onClick={() => go('/vehicle/' + v.id)}>{v.year} {v.make} {v.model} {v.trim}</button></h4>
+        <div className="stars">★★★★★ <span>Inspected {fmtDate(v.inspection_summary?.inspected_at)}</span></div>
+        <ul className="mx-car-list">
+          <li>⚙️ {v.transmission}</li><li>🛣️ {v.mileage?.toLocaleString()} km</li><li>📅 Model: {v.year}</li><li>⛽ {v.fuel}</li>
+        </ul>
+        <div className="mx-car-foot"><span className="mx-price">{naira(v.asking_price_kobo)}</span>
+          <span className="row"><a className="icon-call" href={PHONE_LINK} aria-label="Call Delgra Autos">📞</a><button className="btn small accent" onClick={() => go('/vehicle/' + v.id)}>👁 Details</button></span></div>
       </div>
     </article>
   );
+}
+function VehicleRow({ v, favs, compares }) {
+  return (<article className="mx-car-row">
+    <img src={carImage(v)} alt={`${v.make} ${v.model}`} loading="lazy" onClick={() => go('/vehicle/' + v.id)} />
+    <div className="mx-row-body">
+      <h4><button className="mx-car-title" onClick={() => go('/vehicle/' + v.id)}>{v.year} {v.make} {v.model} {v.trim}</button></h4>
+      <span className="muted">{v.body_type} · {v.city} · {v.seller_badge}</span>
+      <ul className="mx-car-list"><li>⚙️ {v.transmission}</li><li>🛣️ {v.mileage?.toLocaleString()} km</li><li>⛽ {v.fuel}</li><li>🏎️ {v.engine_size}</li></ul>
+      <p className="muted small">{v.description_public}</p>
+    </div>
+    <div className="mx-row-side"><span className="mx-price">{naira(v.asking_price_kobo)}</span>
+      <button className="btn small accent" onClick={() => go('/vehicle/' + v.id)}>👁 Details</button>
+      <button className="btn small secondary" onClick={() => toggleCompare(v.id)}>{compares.includes(v.id) ? '✓ Comparing' : '⇄ Compare'}</button></div>
+  </article>);
 }
 
 function LeadForm({ vehicle, fixedType, title }) {
@@ -81,119 +99,244 @@ function LeadForm({ vehicle, fixedType, title }) {
     <label>Your name *<input required value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} placeholder="e.g. Chidi Okafor" /></label>
     <label>Phone number *<input required inputMode="tel" value={f.phone} onChange={(e) => setF({ ...f, phone: e.target.value })} placeholder="080…" /></label>
     {(fixedType || f.type) === 'viewing' && <label>Preferred viewing date & time<input type="datetime-local" value={f.when} onChange={(e) => setF({ ...f, when: e.target.value })} /></label>}
-    <label>Message<textarea rows={3} value={f.message} onChange={(e) => setF({ ...f, message: e.target.value })} placeholder={vehicle ? `Hi, I'm interested in the ${vehicle.year} ${vehicle.make} ${vehicle.model}…` : 'How can we help?'} /></label>
-    <button className="btn block" disabled={busy}>{busy ? 'Sending…' : 'Send Enquiry →'}</button>
+    <label>Message<textarea rows={3} value={f.message} onChange={(e) => setF({ ...f, message: e.target.value })} placeholder={vehicle ? `Hi, I'm interested in the ${vehicle.year} ${vehicle.make} ${vModel(vehicle)}…` : 'How can we help?'} /></label>
+    <button className="btn accent block" disabled={busy}>{busy ? 'Sending…' : 'Send Enquiry →'}</button>
     <p className="form-note">No account needed — we only use your number to call you back about this car.</p>
   </form>);
 }
+const vModel = (v) => `${v.model}`;
+function FinanceCalc({ priceKobo }) {
+  const [price, setPrice] = useState(priceKobo ? priceKobo / 100 : 15000000);
+  const [depPct, setDepPct] = useState(30); const [months, setMonths] = useState(36);
+  const principal = Math.max(0, price * (1 - depPct / 100)); const r = 0.24 / 12;
+  const monthly = principal * r / (1 - Math.pow(1 + r, -months));
+  return (<div className="calc-box mx-calc"><h4>💳 Finance Calculator</h4>
+    <label>Car price (₦)<input inputMode="numeric" value={price || ''} onChange={(e) => setPrice(+e.target.value.replace(/\D/g, '') || 0)} /></label>
+    <label>Deposit: {depPct}% ({naira(Math.round(price * depPct / 100 * 100))})<input type="range" min="10" max="80" step="5" value={depPct} onChange={(e) => setDepPct(+e.target.value)} /></label>
+    <label>Repayment period<select value={months} onChange={(e) => setMonths(+e.target.value)}>{[12,24,36,48,60].map((m) => <option key={m} value={m}>{m} months</option>)}</select></label>
+    <div className="calc-out"><span>Estimated monthly</span><strong>{naira(Math.round(monthly * 100))}</strong><small>Illustrative at 24% p.a. over {months} months after deposit. Final terms confirmed with our finance partners.</small></div></div>);
+}
+function Counter({ to, label, icon }) {
+  const [n, setN] = useState(0); const ref = React.useRef(null);
+  useEffect(() => {
+    const el = ref.current; if (!el) return;
+    const io = new IntersectionObserver((es) => { if (es[0].isIntersecting) {
+      const t0 = Date.now(); const tick = () => { const p = Math.min(1, (Date.now() - t0) / 1400); setN(Math.round(to * (1 - Math.pow(1 - p, 3)))); if (p < 1) requestAnimationFrame(tick); }; tick(); io.disconnect(); }
+    }, { threshold: 0.4 });
+    io.observe(el); return () => io.disconnect();
+  }, [to]);
+  return <div className="mx-counter" ref={ref}><span className="mx-counter-icon">{icon}</span><strong>{n.toLocaleString()}+</strong><span>{label}</span></div>;
+}
 
-function Home({ notify }) {
+const HERO_SLIDES = [
+  { img: '/cars/hero.jpg', kicker: 'Welcome To Delgra Autos!', title: 'Best Way To Find Your Dream Car', sub: 'Inspected quality cars at honest prices — verified documents, certified condition, nationwide delivery.' },
+  { img: '/cars/suv-white.jpg', kicker: 'Family-Ready SUVs', title: 'Space, Power & Peace of Mind', sub: 'From Toyota Highlander to Lexus RX — every SUV on our lot passes a full professional inspection first.' },
+  { img: '/cars/luxury-sedan-dark.jpg', kicker: 'Executive Class', title: 'Luxury Sedans, Ready To Drive', sub: 'Mercedes-Benz and Lexus comfort with verified history. Test drive today at our Port Harcourt showroom.' },
+];
+const BLOG_POSTS = [
+  { id: 'inspect-before-you-buy', title: 'Why Every Smart Buyer Inspects Before Paying', img: '/cars/suv-dark.jpg', date: 'Buyer\'s Guide', excerpt: 'The checks that separate a bargain from a money pit — and what our inspectors look for on every car.', body: ['A car can look perfect on the outside and still hide expensive problems. Before you pay for any used car, a physical inspection should cover the engine and transmission, electrics, brakes, steering and suspension, tyres, bodywork and a road test.', 'At Delgra Autos every vehicle is inspected before it is offered for sale, and the conditions are recorded: accident history, repainting, known faults and service history are disclosed to you upfront. Ask for the inspection highlights during your viewing — a confident seller will always share them.', 'Our advice: never rely on photos alone, always see the car (or send someone you trust), confirm the documents match the VIN and engine number, and budget a little for first servicing. Buy the car that was checked, not just the car that photographs well.'] },
+  { id: 'nigeria-used-vs-foreign-used', title: 'Nigeria-Used vs Foreign-Used: Which Should You Choose?', img: '/cars/sedan-silver.jpg', date: 'Buying Tips', excerpt: 'Both can be excellent — the difference is condition, not origin. Here is how to judge each one fairly.', body: ['Foreign-used cars (often called Tokunbo) typically arrive with lower mileage and factory-fresh interiors, but shipping and clearing costs are reflected in the price, and their history abroad can be harder to verify.', 'Nigeria-used cars you can inspect in person, meet the owner, and verify every document locally. With a proper inspection and service history, a good Nigeria-used car can outlast a poorly chosen foreign-used one.', 'At Delgra Autos we stock both, and every car — regardless of origin — passes the same inspection and document verification before sale. Judge the individual car, its condition report and its price, not the label.'] },
+  { id: 'sell-your-car-faster', title: 'Five Ways To Sell Your Car Faster (Without Dropping Your Price)', img: '/cars/coupe-sport.jpg', date: 'Seller\'s Corner', excerpt: 'Clean photos, honest disclosure and the right price window — what actually moves a car quickly in PH.', body: ['First impressions sell cars: clean the car inside and out, remove clutter, and photograph it in daylight from every angle — including the dashboard with the true mileage.', 'Be upfront about faults. Buyers in Port Harcourt have been burned before, so a seller who discloses a fault and prices fairly earns trust fast — and the right buyer will close quickly.', 'Or let us do the work: Delgra Autos markets your car to ready buyers, handles all enquiries and viewings, and settles your agreed amount when it sells. You focus on your day; we focus on your car.'] },
+];
+const CATEGORIES = [
+  ['Sedan', '/cars/sedan-silver.jpg', { body_type: 'Sedan' }], ['SUV', '/cars/suv-white.jpg', { body_type: 'SUV' }],
+  ['Hatchback', '/cars/sedan-silver.jpg', { body_type: 'Hatchback' }], ['Coupe', '/cars/coupe-sport.jpg', { body_type: 'Coupe' }],
+  ['Pickup', '/cars/suv-dark.jpg', { body_type: 'Pickup' }], ['Van / MPV', '/cars/suv-white.jpg', { body_type: 'Van' }],
+  ['Luxury', '/cars/luxury-sedan-dark.jpg', { premium: '1' }], ['Hybrid', '/cars/sedan-silver.jpg', { fuel: 'Hybrid' }],
+  ['Electric', '/cars/coupe-sport.jpg', { fuel: 'Electric' }], ['Sports', '/cars/coupe-sport.jpg', { body_type: 'Coupe' }],
+  ['Crossover', '/cars/suv-dark.jpg', { body_type: 'SUV' }], ['Family Cars', '/cars/suv-white.jpg', { body_type: 'SUV' }],
+];
+
+function Home({ notify, init = {} }) {
   const [list, setList] = useState([]); const [meta, setMeta] = useState(null);
-  const [f, setF] = useState({ make: '', max_naira: '', body_type: '', fuel: '', transmission: '', sort: '', year_from: '', max_mileage: '' });
-  const [showAll, setShowAll] = useState(false);
+  const [f, setF] = useState({ make: init.make || '', model: '', max_naira: init.max_kobo ? Math.round(init.max_kobo / 100) : '', min_kobo: init.min_kobo || '', body_type: init.body || '', fuel: '', transmission: '', sort: '', year_from: '', max_mileage: '', q: init.q || '', usage_category: '', vendor_org_id: '', premium: init.premium || '' });
+  const [showAll, setShowAll] = useState(false); const [view, setView] = useState('grid'); const [slide, setSlide] = useState(0);
+  const [favs, setFavs] = useState(getFavs()); const [compares, setCompares] = useState(getCompare());
+  const [videoOpen, setVideoOpen] = useState(false); const [vSlide, setVSlide] = useState(0); const [installEvt, setInstallEvt] = useState(null);
+  useEffect(() => {
+    const onFav = () => setFavs(getFavs()); const onCmp = () => setCompares(getCompare());
+    addEventListener('fav-changed', onFav); addEventListener('compare-changed', onCmp);
+    const onBip = (e) => { e.preventDefault(); setInstallEvt(e); }; addEventListener('beforeinstallprompt', onBip);
+    return () => { removeEventListener('fav-changed', onFav); removeEventListener('compare-changed', onCmp); removeEventListener('beforeinstallprompt', onBip); };
+  }, []);
+  useEffect(() => { const t = setInterval(() => setSlide((s) => (s + 1) % HERO_SLIDES.length), 5200); return () => clearInterval(t); }, []);
+  useEffect(() => { if (!videoOpen) return; const t = setInterval(() => setVSlide((s) => (s + 1) % 4), 2600); return () => clearInterval(t); }, [videoOpen]);
   const load = useCallback(async () => {
     const qs = new URLSearchParams();
-    if (f.make) qs.set('make', f.make); if (f.body_type) qs.set('body_type', f.body_type); if (f.fuel) qs.set('fuel', f.fuel);
-    if (f.transmission) qs.set('transmission', f.transmission); if (f.sort) qs.set('sort', f.sort);
-    if (f.max_naira) qs.set('max_kobo', Math.round(+f.max_naira * 100));
+    if (f.make) qs.set('make', f.make); if (f.model) qs.set('model', f.model); if (f.body_type) qs.set('body_type', f.body_type);
+    if (f.fuel) qs.set('fuel', f.fuel); if (f.transmission) qs.set('transmission', f.transmission); if (f.sort) qs.set('sort', f.sort);
+    if (f.usage_category) qs.set('usage_category', f.usage_category); if (f.vendor_org_id) qs.set('vendor_org_id', f.vendor_org_id);
+    if (f.q) qs.set('q', f.q);
+    if (f.max_naira) qs.set('max_kobo', Math.round(+f.max_naira * 100)); if (f.min_kobo) qs.set('max_kobo', f.min_kobo) && qs.set('min_kobo', f.min_kobo);
     if (f.year_from) qs.set('year_from', f.year_from); if (f.max_mileage) qs.set('max_mileage', f.max_mileage);
     const [a, b] = await Promise.all([api('public/vehicles?' + qs + '&limit=60'), api('public/meta')]);
-    setList(a.vehicles); setMeta(b);
+    let vehicles = a.vehicles;
+    if (f.premium) vehicles = vehicles.filter((v) => ['Lexus', 'Mercedes-Benz'].includes(v.make));
+    setList(vehicles); setMeta(b);
   }, [f]);
   useEffect(() => { load().catch((e) => notify(e.message, 'err')); }, [load]);
-  const shown = showAll ? list : list.slice(0, 6);
-  const jumpToCars = () => document.getElementById('inventory')?.scrollIntoView({ behavior: 'smooth' });
+  const jumpCars = (id) => document.getElementById(id || 'inventory')?.scrollIntoView({ behavior: 'smooth' });
+  const shown = showAll ? list : list.slice(0, 8);
+  const models = (meta?.models_by_make || {})[f.make] || [];
+  const applyCat = (patch) => { setF((x) => ({ make: '', model: '', max_naira: '', min_kobo: '', body_type: '', fuel: '', transmission: '', sort: '', year_from: '', max_mileage: '', q: '', usage_category: '', vendor_org_id: '', premium: '', ...patch })); setShowAll(false); jumpCars(); };
+  const hero = HERO_SLIDES[slide];
+  const stats = meta?.stats || {};
   return (<main>
-    <section className="hero">
-      <div className="hero-inner">
-        <p className="hero-eyebrow">★ Port Harcourt's trusted car destination</p>
-        <h1>Find Your Perfect Car</h1>
-        <p className="hero-sub">Every car on our lot is inspected, certified and ready to drive away. Fair prices, verified history, nationwide delivery.</p>
-        <div className="hero-ctas"><button className="btn accent" onClick={jumpToCars}>Browse Cars ↓</button><button className="btn outline-light" onClick={() => go('/sell')}>Sell Your Car</button></div>
-      </div>
-      <div className="search-panel" id="topsearch">
-        <h3>🔎 Let's Find Your Perfect Car</h3>
-        <div className="search-grid">
-          <label>Make<select value={f.make} onChange={(e) => setF({ ...f, make: e.target.value })}><option value="">All Makes</option>{(meta?.makes || []).map((m) => <option key={m}>{m}</option>)}</select></label>
-          <label>Body Type<select value={f.body_type} onChange={(e) => setF({ ...f, body_type: e.target.value })}><option value="">All Types</option>{['Sedan','SUV','Hatchback','Pickup','Van','Coupe'].map((m) => <option key={m}>{m}</option>)}</select></label>
-          <label>Fuel<select value={f.fuel} onChange={(e) => setF({ ...f, fuel: e.target.value })}><option value="">Any Fuel</option>{['Petrol','Diesel','Hybrid','Electric'].map((m) => <option key={m}>{m}</option>)}</select></label>
-          <label>Min Year<input inputMode="numeric" placeholder="e.g. 2019" value={f.year_from} onChange={(e) => setF({ ...f, year_from: e.target.value })} /></label>
-          <label>Max Mileage (km)<input inputMode="numeric" placeholder="e.g. 80000" value={f.max_mileage} onChange={(e) => setF({ ...f, max_mileage: e.target.value })} /></label>
-          <label>Max Budget (₦)<input inputMode="numeric" placeholder="e.g. 30000000" value={f.max_naira} onChange={(e) => setF({ ...f, max_naira: e.target.value })} /></label>
-          <button className="btn accent search-go" onClick={jumpToCars}>Search Cars →</button>
+    {/* ===== HERO SLIDER ===== */}
+    <section className="mx-hero">
+      <img className="mx-hero-bg" src={hero.img} alt="" key={hero.img} />
+      <div className="mx-hero-shade" />
+      <div className="wrap mx-hero-inner">
+        <div className="mx-hero-text" key={slide}>
+          <p className="hero-eyebrow">{hero.kicker}</p><h1>{hero.title}</h1><p>{hero.sub}</p>
+          <div className="hero-ctas"><button className="btn accent" onClick={() => jumpCars()}>Browse Cars →</button><button className="btn outline-light" onClick={() => go('/sell')}>Sell Your Car</button></div>
         </div>
+        <div className="mx-hero-dots">{HERO_SLIDES.map((s, i) => <button key={i} aria-label={`Slide ${i + 1}`} className={i === slide ? 'on' : ''} onClick={() => setSlide(i)} />)}</div>
       </div>
     </section>
 
-    <section className="stats-bar"><div className="wrap stats-grid">
-      <div><strong>{meta?.stats?.cars_in_stock ?? list.length}</strong><span>Quality Cars In Stock</span></div>
-      <div><strong>{meta?.stats?.happy_clients ?? 0}+</strong><span>Happy Clients</span></div>
-      <div><strong>{meta?.stats?.partner_dealers ?? 0}</strong><span>Verified Partner Dealers</span></div>
-      <div><strong>{meta?.stats?.vehicles_sold ?? 0}</strong><span>Cars Delivered & Counting</span></div>
+    {/* ===== FIND YOUR CAR ===== */}
+    <section className="wrap mx-find-wrap">
+      <form className="mx-find" onSubmit={(e) => { e.preventDefault(); jumpCars(); }}>
+        <h4>🔎 Let's Find Your Perfect Car</h4>
+        <div className="mx-find-grid">
+          <label>Car Condition<select value={f.usage_category} onChange={(e) => setF({ ...f, usage_category: e.target.value })}><option value="">All Cars</option><option value="Nigeria-used">Nigeria Used</option><option value="Foreign-used">Foreign Used</option></select></label>
+          <label>Brand Name<select value={f.make} onChange={(e) => setF({ ...f, make: e.target.value, model: '' })}><option value="">All Brands</option>{(meta?.makes || []).map((m) => <option key={m}>{m}</option>)}</select></label>
+          <label>Car Model<select value={f.model} onChange={(e) => setF({ ...f, model: e.target.value })} disabled={!f.make}><option value="">All Models</option>{models.map((m) => <option key={m}>{m}</option>)}</select></label>
+          <label>Choose Year<select value={f.year_from} onChange={(e) => setF({ ...f, year_from: e.target.value })}><option value="">All Years</option>{[2024,2023,2022,2021,2020,2019,2018,2017,2016].map((y) => <option key={y} value={y}>{y} & newer</option>)}</select></label>
+          <label>Choose Mileage<select value={f.max_mileage} onChange={(e) => setF({ ...f, max_mileage: e.target.value })}><option value="">All Mileage</option><option value="50000">Under 50,000 km</option><option value="80000">Under 80,000 km</option><option value="100000">Under 100,000 km</option><option value="150000">Under 150,000 km</option></select></label>
+          <label>Price Range<select value={f.max_naira ? String(f.max_naira) : ''} onChange={(e) => setF({ ...f, max_naira: e.target.value })}><option value="">All Prices</option><option value="15000000">Under ₦15M</option><option value="20000000">Under ₦20M</option><option value="25000000">Under ₦25M</option><option value="30000000">Under ₦30M</option><option value="40000000">Under ₦40M</option></select></label>
+          <label>Body Type<select value={f.body_type} onChange={(e) => setF({ ...f, body_type: e.target.value })}><option value="">All Body Types</option>{['Sedan','SUV','Hatchback','Pickup','Van','Coupe'].map((m) => <option key={m}>{m}</option>)}</select></label>
+          <button className="btn accent mx-find-btn" type="submit">🔍 Find Your Car</button>
+        </div>
+        {f.q && <p className="muted">Showing results for “{f.q}” — <button type="button" className="linklike" onClick={() => setF({ ...f, q: '' })}>clear search</button></p>}
+      </form>
+    </section>
+
+    {/* ===== ABOUT ===== */}
+    <section className="wrap mx-about">
+      <div className="mx-about-img"><img src="/cars/suv-dark.jpg" alt="Delgra Autos showroom car" loading="lazy" />
+        <div className="mx-about-badge"><span>🚗</span><b>Quality Service<br />You Can Trust</b></div></div>
+      <div>
+        <p className="eyebrow">★ About Us</p><h2>Port Harcourt's Trusted <span>Car Dealer</span> & Marketplace.</h2>
+        <p>Hundreds of drivers across Nigeria have bought and sold through Delgra Autos. We inspect every car, verify every document, and stay with you from test drive to keys-in-hand.</p>
+        <ul className="tick-list"><li>Every car physically inspected & certified before sale</li><li>Ownership, customs & history documents verified</li><li>Fair, transparent pricing — no hidden charges</li><li>Nationwide insured delivery to your doorstep</li></ul>
+        <button className="btn accent" onClick={() => go('/how')}>Discover More →</button>
+      </div>
+    </section>
+
+    {/* ===== COUNTERS ===== */}
+    <section className="mx-counters"><div className="wrap mx-counter-grid">
+      <Counter to={stats.cars_in_stock || 0} label="Available Cars" icon="🚗" />
+      <Counter to={stats.happy_clients || 0} label="Happy Clients" icon="🔑" />
+      <Counter to={stats.partner_dealers || 0} label="Partner Dealers" icon="🤝" />
+      <Counter to={stats.vehicles_sold || 0} label="Cars Delivered" icon="🏁" />
     </div></section>
 
+    {/* ===== LATEST CARS ===== */}
     <section className="wrap" id="inventory">
-      <div className="section-head"><p className="eyebrow">New Arrivals</p><h2>Latest Cars In Our Showroom</h2><p className="muted">Inspected, certified and priced to sell — updated as stock confirms.</p></div>
+      <div className="section-head"><p className="eyebrow">★ New Arrivals</p><h2>Let's Check Latest Cars</h2><div className="mx-divider" /></div>
       <div className="quick-filters">
-        <button className={!f.body_type ? 'chip active' : 'chip'} onClick={() => setF({ ...f, body_type: '' })}>All Cars</button>
-        {['SUV','Sedan'].map((b) => <button key={b} className={f.body_type === b ? 'chip active' : 'chip'} onClick={() => setF({ ...f, body_type: b })}>{b}s</button>)}
+        <button className={!f.body_type && !f.premium ? 'chip active' : 'chip'} onClick={() => applyCat({})}>All Cars</button>
+        <button className={f.body_type === 'SUV' ? 'chip active' : 'chip'} onClick={() => applyCat({ body_type: 'SUV' })}>SUVs</button>
+        <button className={f.body_type === 'Sedan' ? 'chip active' : 'chip'} onClick={() => applyCat({ body_type: 'Sedan' })}>Sedans</button>
+        <button className={f.premium ? 'chip active' : 'chip'} onClick={() => applyCat({ premium: '1' })}>Luxury</button>
+        <span className="view-toggle"><button aria-label="Grid view" className={view === 'grid' ? 'on' : ''} onClick={() => setView('grid')}>▦</button><button aria-label="List view" className={view === 'list' ? 'on' : ''} onClick={() => setView('list')}>☰</button></span>
         <select aria-label="Sort cars" value={f.sort} onChange={(e) => setF({ ...f, sort: e.target.value })}><option value="">Sort: Newest</option><option value="price_asc">Price: Low → High</option><option value="price_desc">Price: High → Low</option><option value="year_desc">Year: Newest</option><option value="mileage_asc">Lowest Mileage</option></select>
       </div>
+      <p className="muted">{list.length} car(s) available {f.vendor_org_id && <>from selected dealer — <button className="linklike" onClick={() => setF({ ...f, vendor_org_id: '' })}>show all dealers</button></>}</p>
       {list.length === 0 ? <div className="card empty">No cars match your search yet — <a href={PHONE_LINK}>call us</a> and we'll source one for you.</div>
-        : <><div className="car-grid">{shown.map((v) => <VehicleCard key={v.id} v={v} />)}</div>
-          {list.length > 6 && <div className="center"><button className="btn secondary" onClick={() => setShowAll(!showAll)}>{showAll ? 'Show Less ↑' : `Load More Cars (${list.length - 6} more) ↓`}</button></div>}</>}
+        : view === 'grid' ? <div className="car-grid">{shown.map((v) => <VehicleCard key={v.id} v={v} favs={favs} compares={compares} />)}</div>
+        : <div className="mx-rows">{shown.map((v) => <VehicleRow key={v.id} v={v} favs={favs} compares={compares} />)}</div>}
+      {list.length > 8 && <div className="center" style={{ marginTop: '1.2rem' }}><button className="btn accent" onClick={() => setShowAll(!showAll)}>{showAll ? 'Show Less ↑' : `Load More Cars (${list.length - 8} more) ↻`}</button></div>}
     </section>
 
+    {/* ===== CATEGORIES ===== */}
     <section className="wrap">
-      <div className="section-head"><p className="eyebrow">Car Category</p><h2>Browse By Body Type</h2></div>
-      <div className="body-grid">
-        {[['Sedan','🚗'],['SUV','🚙'],['Hatchback','🚘'],['Coupe','🏎️'],['Pickup','🛻'],['Van','🚐']].map(([b, icon]) => (
-          <button key={b} className="body-card" onClick={() => { setF({ ...f, body_type: b }); jumpToCars(); }}><span>{icon}</span><strong>{b}</strong></button>))}
+      <div className="section-head"><p className="eyebrow">★ Car Category</p><h2>Car By Body Types</h2><div className="mx-divider" /></div>
+      <div className="mx-cat-grid">{CATEGORIES.map(([name, img, patch]) => (
+        <button key={name} className="mx-cat" onClick={() => applyCat(patch)}><img src={img} alt={name} loading="lazy" /><strong>{name}</strong></button>))}
       </div>
     </section>
 
-    <section className="band">
-      <div className="wrap split">
-        <img className="split-img" src="/cars/suv-white.jpg" alt="Certified inspected SUV" loading="lazy" />
-        <div>
-          <p className="eyebrow">Why Buy From Us</p><h2>Every Car Inspected. Every Seller Verified.</h2>
-          <p>We don't just list cars — we stand behind them. Each vehicle passes a full professional inspection and document check before it reaches our showroom floor, so you buy with confidence.</p>
-          <ul className="tick-list">
-            <li><strong>120-point inspection</strong> — engine, transmission, electrics, body, brakes, tyres & road test</li>
-            <li><strong>Verified documents & history</strong> — ownership, customs and accident disclosures checked</li>
-            <li><strong>Honest pricing</strong> — the price you see is the price we discuss, no surprises</li>
-            <li><strong>Nationwide delivery</strong> — we coordinate safe transport to your doorstep in all 36 states</li>
-          </ul>
-          <button className="btn accent" onClick={jumpToCars}>See Inspected Cars →</button>
-        </div>
+    {/* ===== VIDEO ===== */}
+    <section className="mx-video" style={{ backgroundImage: 'url(/cars/hero.jpg)' }}>
+      <button className="mx-play" aria-label="Play showroom tour" onClick={() => setVideoOpen(true)}>▶</button>
+      <p>Take a tour of our showroom</p>
+    </section>
+    {videoOpen && <div className="mx-modal" onClick={() => setVideoOpen(false)}><div className="mx-modal-box" onClick={(e) => e.stopPropagation()}>
+      <button className="mx-modal-x" onClick={() => setVideoOpen(false)}>✕</button>
+      <img src={['/cars/hero.jpg','/cars/suv-white.jpg','/cars/luxury-sedan-dark.jpg','/cars/sedan-silver.jpg'][vSlide]} alt="Delgra Autos showroom" />
+      <p><strong>Delgra Autos Showroom — Port Harcourt</strong><br /><span className="muted">Inspected cars, honest prices, keys ready today. Call {PHONE_DISPLAY}</span></p>
+      <div className="mx-hero-dots dark">{[0,1,2,3].map((i) => <button key={i} className={i === vSlide ? 'on' : ''} onClick={() => setVSlide(i)} aria-label={`Showroom photo ${i + 1}`} />)}</div>
+    </div></div>}
+
+    {/* ===== DEALERS ===== */}
+    <section className="wrap" id="dealers">
+      <div className="section-head"><p className="eyebrow">★ Car Dealers</p><h2>Best Dealers In Your City</h2><div className="mx-divider" /></div>
+      <div className="mx-dealer-grid">
+        <div className="mx-dealer"><div className="mx-dealer-ava">DA</div><span className="mx-dealer-count">{stats.cars_in_stock || 0} Listings</span>
+          <h4>Delgra Autos Showroom</h4><p>📍 Port Harcourt, Rivers State<br />📞 <a href={PHONE_LINK}>{PHONE_DISPLAY}</a></p>
+          <button className="btn small accent" onClick={() => applyCat({})}>View Our Cars →</button></div>
+        {(meta?.dealers || []).map((d) => (
+          <div className="mx-dealer" key={d.org_id}><div className="mx-dealer-ava">{(d.name || 'PA').split(' ').map((w) => w[0]).slice(0, 2).join('')}</div>
+            <span className="mx-dealer-count">{d.listings} Listing{d.listings == 1 ? '' : 's'}</span>
+            <h4>{d.name}</h4><p>📍 {d.city}, {d.state}</p>
+            <button className="btn small secondary" onClick={() => { setF({ ...f, vendor_org_id: d.org_id }); jumpCars(); }}>View Stock →</button></div>))}
       </div>
     </section>
 
+    {/* ===== WHY CHOOSE US ===== */}
+    <section className="mx-choose"><div className="wrap mx-choose-grid">
+      <div><p className="eyebrow light">★ Why Choose Us</p><h2>We Are Dedicated To Provide Quality Service</h2>
+        <p className="mx-choose-p">Buying a car in Nigeria should not be a gamble. Delgra Autos stands behind every vehicle — inspected, documented and delivered with care.</p>
+        <img className="mx-choose-img" src="/cars/suv-white.jpg" alt="Quality inspected car" loading="lazy" /></div>
+      <div className="mx-choose-items">
+        {[['01', '🚗', 'Best Quality Cars', 'Every car passes a full professional inspection — engine, transmission, brakes, electrics and road test — before it is offered for sale.'],
+          ['02', '🔧', 'Certified Inspections', 'Trained inspectors verify condition, mileage and documents. The report is shared with you at viewing.'],
+          ['03', '🏷️', 'Popular Brands', 'Toyota, Honda, Lexus, Mercedes-Benz and more — Nigeria\'s favourite cars, ready in our showroom.'],
+          ['04', '💰', 'Reasonable Prices', 'Fair market pricing with the full cost clear from the start. No hidden charges, no stories.']].map(([n, ic, t, b]) => (
+          <div className="mx-choose-item" key={n}><span className="mx-choose-num">{n}</span><span className="mx-choose-icon">{ic}</span><div><h3>{t}</h3><p>{b}</p></div></div>))}
+      </div>
+    </div></section>
+
+    {/* ===== BRANDS ===== */}
     <section className="wrap">
-      <div className="section-head"><p className="eyebrow">Our Services</p><h2>More Than Just Selling Cars</h2></div>
-      <div className="why-grid">
-        <div className="why-card"><span>🔑</span><h3>Buy With Confidence</h3><p>Test drive any car at our Port Harcourt showroom. Inspection reports available on every vehicle.</p></div>
-        <div className="why-card"><span>💰</span><h3>Sell Your Car Fast</h3><p>We handle pricing, marketing and buyers for you — and pay the agreed amount when your car sells.</p><button className="btn small secondary" onClick={() => go('/sell')}>Get a Valuation →</button></div>
-        <div className="why-card"><span>🎯</span><h3>We Source For You</h3><p>Can't find the exact car you want? Tell us your make, model and budget — our team will find and inspect it.</p><a className="btn small secondary" href={WA_LINK} target="_blank" rel="noreferrer">Chat On WhatsApp</a></div>
-        <div className="why-card"><span>🚚</span><h3>Nationwide Delivery</h3><p>Buying from Lagos, Abuja or anywhere in Nigeria? We arrange insured transport to your city.</p></div>
+      <div className="section-head"><p className="eyebrow">★ Popular Brands</p><h2>Our Top Quality Brands</h2><div className="mx-divider" /></div>
+      <div className="mx-brand-grid">{(meta?.makes || []).map((m) => (
+        <button key={m} className="mx-brand" onClick={() => applyCat({ make: m })}><span>{m.split(' ').map((w) => w[0]).slice(0, 2).join('')}</span><strong>{m}</strong></button>))}
       </div>
     </section>
 
-    <section className="band-light">
-      <div className="wrap">
-        <div className="section-head"><p className="eyebrow">Recent Deliveries</p><h2>Keys Handed Over, Smiles Delivered</h2></div>
-        <div className="why-grid three">
-          {(meta?.recent_sold || []).map((s, i) => (
-            <div className="quote-card" key={i}><div className="stars">★★★★★</div><p><strong>{s.year} {s.make} {s.model}</strong> — delivered to its new owner in {s.city}, {s.state}.</p><span className="muted">{fmtDate(s.sold_at)}</span></div>))}
-          {(meta?.recent_sold || []).length === 0 && ['Inspected & certified cars','Verified documents & history','Nationwide delivery to your door'].map((x) => (
-            <div className="quote-card" key={x}><div className="stars">★★★★★</div><p><strong>{x}</strong></p><span className="muted">The {BRAND} promise</span></div>))}
-        </div>
+    {/* ===== TESTIMONIALS / DELIVERIES ===== */}
+    <section className="mx-band-light"><div className="wrap">
+      <div className="section-head"><p className="eyebrow">★ Testimonials</p><h2>What Our Clients Say</h2><div className="mx-divider" /></div>
+      <div className="why-grid three">
+        {(meta?.recent_sold || []).map((s, i) => (
+          <div className="quote-card" key={i}><div className="stars">★★★★★</div><p>“Delivered my {s.year} {s.make} {s.model} exactly as inspected. Smooth from viewing to keys.”</p><strong>New Owner</strong><span className="muted">{s.city}, {s.state} · {fmtDate(s.sold_at)}</span></div>))}
+        {(meta?.recent_sold || []).length === 0 && <div className="quote-card"><div className="stars">★★★★★</div><p>Inspected cars, verified documents, nationwide delivery.</p><strong>The Delgra Promise</strong></div>}
+      </div>
+    </div></section>
+
+    {/* ===== BLOG ===== */}
+    <section className="wrap">
+      <div className="section-head"><p className="eyebrow">★ Our Blog</p><h2>Latest News & Buying Guides</h2><div className="mx-divider" /></div>
+      <div className="why-grid three">{BLOG_POSTS.map((b) => (
+        <article className="mx-blog" key={b.id}><img src={b.img} alt={b.title} loading="lazy" />
+          <div className="mx-blog-body"><span className="muted">✍️ Delgra Autos · {b.date}</span><h4>{b.title}</h4><p>{b.excerpt}</p>
+          <button className="btn small accent" onClick={() => go('/blog/' + b.id)}>Read More →</button></div></article>))}
       </div>
     </section>
 
-    <section className="wrap brands" aria-label="Makes we stock">
-      {['TOYOTA','HONDA','LEXUS','MERCEDES-BENZ','FORD','NISSAN'].map((b) => <span key={b}>{b}</span>)}
-    </section>
+    {/* ===== APP / PWA ===== */}
+    <section className="wrap"><div className="mx-appband">
+      <div><p className="eyebrow light">★ Get Our App</p><h2>Add Delgra Autos To Your Home Screen</h2>
+        <p>Our lightweight web app installs in seconds — full car search, viewing bookings and instant call-back, even on small data.</p>
+        <div className="row wrap">
+          <button className="btn accent" onClick={async () => { if (installEvt) { installEvt.prompt(); } else { alert('On Android Chrome: tap the ⋮ menu → "Install app" (or "Add to Home screen"). On iPhone Safari: Share → "Add to Home Screen".'); } }}>📱 Install App</button>
+          <a className="btn whatsapp" href={WA_LINK} target="_blank" rel="noreferrer">💬 Chat On WhatsApp</a></div></div>
+      <img src="/cars/hero.jpg" alt="Delgra Autos app" loading="lazy" />
+    </div></section>
 
     <section className="cta-band"><div className="wrap center">
       <h2>Ready To Drive Your Dream Car?</h2><p>Visit our Port Harcourt showroom or call us today — test drives welcome.</p>
@@ -202,24 +345,17 @@ function Home({ notify }) {
   </main>);
 }
 
-function FinanceCalc({ priceKobo }) {
-  const price = priceKobo / 100;
-  const [depPct, setDepPct] = useState(30); const [months, setMonths] = useState(36);
-  const principal = price * (1 - depPct / 100); const r = 0.24 / 12;
-  const monthly = principal * r / (1 - Math.pow(1 + r, -months));
-  return (<div className="calc-box"><h4>💳 Finance Calculator</h4>
-    <label>Deposit: {depPct}% ({naira(price * depPct / 100)})<input type="range" min="10" max="80" step="5" value={depPct} onChange={(e) => setDepPct(+e.target.value)} /></label>
-    <label>Repayment period<select value={months} onChange={(e) => setMonths(+e.target.value)}>{[12,24,36,48,60].map((m) => <option key={m} value={m}>{m} months</option>)}</select></label>
-    <div className="calc-out"><span>Estimated monthly</span><strong>{naira(Math.round(monthly * 100))}</strong><small>Illustrative at 24% p.a. over {months} months after deposit. Final terms confirmed with our finance partners.</small></div></div>);
-}
 function VehicleDetail({ id, notify }) {
   const [v, setV] = useState(null); const [similar, setSimilar] = useState([]);
+  const [qty, setQty] = useState(0); const [favs, setFavs] = useState(getFavs()); const [compares, setCompares] = useState(getCompare());
   useEffect(() => {
+    const onF = () => setFavs(getFavs()), onC = () => setCompares(getCompare());
+    addEventListener('fav-changed', onF); addEventListener('compare-changed', onC);
     api('public/vehicles/' + id).then(async (d) => { setV(d.vehicle);
       try { const s = await api('public/vehicles?limit=12'); setSimilar(s.vehicles.filter((x) => x.id !== d.vehicle.id && (x.body_type === d.vehicle.body_type || x.make === d.vehicle.make)).slice(0, 3)); } catch {}
     }).catch((e) => notify(e.message, 'err'));
+    return () => { removeEventListener('fav-changed', onF); removeEventListener('compare-changed', onC); };
   }, [id]);
-  const [qty, setQty] = useState(0);
   if (!v) return <main className="wrap"><div className="card">Loading this beautiful car…</div></main>;
   const insp = v.inspection_summary || {};
   const gallery = [...new Set([(v.media || []).filter((m) => m.url).map((m) => m.url), carImage(v)].flat())];
@@ -248,6 +384,10 @@ function VehicleDetail({ id, notify }) {
       </div>
       <aside className="buy-box">
         <Badge tone="info">{v.seller_badge || 'Partner Verified'}</Badge>
+        <div className="row" style={{ marginTop: '.4rem' }}>
+          <button className="btn small secondary" onClick={() => toggleFav(v.id)}>{favs.includes(v.id) ? '❤️ Saved' : '🤍 Save'}</button>
+          <button className="btn small secondary" onClick={() => toggleCompare(v.id)}>{compares.includes(v.id) ? '✓ Comparing' : '⇄ Compare'}</button>
+        </div>
         <h1>{v.year} {v.make} {v.model} {v.trim}</h1>
         <div className="stars">★★★★★ <span className="muted">· {v.city}, {v.state}</span></div>
         <div className="price big">{naira(v.asking_price_kobo)} {v.negotiable && <Badge tone="ok">Negotiable</Badge>}</div>
@@ -260,7 +400,7 @@ function VehicleDetail({ id, notify }) {
         <p className="form-note">✓ Free test drive at our showroom · ✓ Nationwide delivery available</p>
       </aside>
     </div>
-    {similar.length > 0 && <section><h2>You May Also Like</h2><div className="car-grid three-col">{similar.map((s) => <VehicleCard key={s.id} v={s} />)}</div></section>}
+    {similar.length > 0 && <section><h2>You May Also Like</h2><div className="car-grid three-col">{similar.map((s) => <VehicleCard key={s.id} v={s} favs={favs} compares={compares} />)}</div></section>}
   </main>);
 }
 
@@ -297,12 +437,11 @@ function SellPage() {
     </section>
   </main>);
 }
-
 function AboutPage() {
   return (<main>
-    <section className="page-hero"><div className="wrap"><h1>The Smart Way To Buy A Car In Nigeria</h1><p>{BRAND} — Port Harcourt's inspection-first dealership. Nationwide delivery, verified cars, honest prices.</p></div></section>
+    <section className="page-hero"><div className="wrap"><p className="eyebrow light">★ About Us</p><h1>Port Harcourt's Trusted Car Dealer</h1><p>{BRAND} — inspected quality cars, verified documents, honest prices, nationwide delivery.</p></div></section>
     <section className="wrap split">
-      <img className="split-img" src="/cars/hero.jpg" alt="Our showroom" loading="lazy" />
+      <img className="split-img" src="/cars/hero.jpg" alt="Delgra Autos showroom" loading="lazy" />
       <div><h2>Buy With Total Confidence</h2>
         <p>Buying a car shouldn't be a gamble. That's why every vehicle we sell passes a professional physical inspection and document verification before it reaches you — and why we show you the report.</p>
         <ul className="tick-list">
@@ -311,10 +450,98 @@ function AboutPage() {
           <li>Availability reconfirmed before every viewing</li>
           <li>Guided paperwork, payment and delivery to your doorstep</li>
         </ul>
-        <p><strong>Visit us:</strong> Aba Road, Port Harcourt, Rivers State<br /><strong>Call / WhatsApp:</strong> <a href={PHONE_LINK}>{PHONE_DISPLAY}</a><br /><strong>Open:</strong> Mon–Sat, 8am–7pm</p>
+        <p><strong>Visit us:</strong> Port Harcourt, Rivers State<br /><strong>Call / WhatsApp:</strong> <a href={PHONE_LINK}>{PHONE_DISPLAY}</a><br /><strong>Open:</strong> Mon–Sat, 8am–7pm</p>
         <button className="btn accent" onClick={() => go('/')}>Browse Cars →</button></div>
     </section>
   </main>);
+}
+function ServicesPage() {
+  const services = [
+    ['🚗', 'Buy Inspected Cars', 'Every car on our lot is inspected, certified and ready to drive. Browse online, test drive in Port Harcourt, drive home.', 'Browse Cars', () => go('/')],
+    ['💰', 'Sell Your Car', 'Free valuation, professional photography and marketing — we handle buyers and viewings, you get paid when it sells.', 'Get Valuation', () => go('/sell')],
+    ['🎯', 'Car Sourcing', 'Tell us the exact make, model and budget you want. We find it, inspect it, and bring it to your doorstep anywhere in Nigeria.', 'Chat On WhatsApp', null],
+    ['🔍', 'Pre-Purchase Inspection', 'Buying elsewhere? Our inspectors can check the car first — engine, transmission, body, electrics and road test, with a written report.', 'Book Inspection', null],
+    ['🚚', 'Nationwide Delivery', 'Bought from us and live in Lagos, Abuja or anywhere Nigeria? We coordinate insured transport to your city.', 'Call Sales', null],
+    ['💳', 'Finance Guidance', 'Use our calculator on any car page to plan your deposit and monthly payments, then talk to us — we will guide you to the right finance option.', 'Try Calculator', () => go('/calculator')],
+  ];
+  return (<main><section className="page-hero"><div className="wrap"><p className="eyebrow light">★ Our Services</p><h1>Everything Your Car Journey Needs</h1><p>From first search to keys-in-hand — and selling your current car along the way.</p></div></section>
+    <section className="wrap"><div className="why-grid three">{services.map(([ic, t, b, cta, fn]) => (
+      <div className="why-card" key={t}><span>{ic}</span><h3>{t}</h3><p>{b}</p>
+      {fn ? <button className="btn small accent" onClick={fn}>{cta} →</button> : <a className="btn small accent" href={cta.includes('WhatsApp') ? WA_LINK : PHONE_LINK}>{cta} →</a>}</div>))}
+    </div></section></main>);
+}
+function ContactPage() {
+  return (<main><section className="page-hero"><div className="wrap"><p className="eyebrow light">★ Contact Us</p><h1>Talk To Delgra Autos</h1><p>We reply fast — call, WhatsApp, or send the form and we will call you back.</p></div></section>
+    <section className="wrap split">
+      <div>
+        <div className="card"><h3>📞 Call / WhatsApp</h3><p className="price big" style={{ fontSize: '1.5rem' }}><a href={PHONE_LINK}>{PHONE_DISPLAY}</a></p>
+          <div className="row wrap"><a className="btn accent" href={PHONE_LINK}>📞 Call Now</a><a className="btn whatsapp" href={WA_LINK} target="_blank" rel="noreferrer">💬 WhatsApp</a></div></div>
+        <div className="card"><h3>📍 Showroom</h3><p>Port Harcourt, Rivers State, Nigeria<br />🕗 Monday – Saturday, 8:00am – 7:00pm</p>
+          <p className="muted">Nationwide delivery available across all 36 states.</p></div>
+      </div>
+      <div className="card"><LeadForm title="Send us a message" /></div>
+    </section></main>);
+}
+function BlogPage() {
+  return (<main><section className="page-hero"><div className="wrap"><p className="eyebrow light">★ Our Blog</p><h1>News & Buying Guides</h1><p>Smart car buying advice from the Delgra Autos team.</p></div></section>
+    <section className="wrap"><div className="why-grid three">{BLOG_POSTS.map((b) => (
+      <article className="mx-blog" key={b.id}><img src={b.img} alt={b.title} loading="lazy" />
+        <div className="mx-blog-body"><span className="muted">✍️ Delgra Autos · {b.date}</span><h4>{b.title}</h4><p>{b.excerpt}</p>
+        <button className="btn small accent" onClick={() => go('/blog/' + b.id)}>Read More →</button></div></article>))}
+    </div></section></main>);
+}
+function ArticlePage({ id }) {
+  const b = BLOG_POSTS.find((x) => x.id === id) || BLOG_POSTS[0];
+  return (<main className="wrap narrow" style={{ maxWidth: 820 }}>
+    <button className="btn secondary small" onClick={() => go('/blog')}>← All articles</button>
+    <img className="gallery-main" src={b.img} alt={b.title} style={{ marginTop: '1rem' }} />
+    <p className="muted" style={{ marginTop: '.8rem' }}>✍️ Delgra Autos · {b.date}</p><h1>{b.title}</h1>
+    {b.body.map((para, i) => <p key={i}>{para}</p>)}
+    <div className="card center"><h3>Looking for a car?</h3><p>Browse our inspected showroom stock today.</p>
+      <button className="btn accent" onClick={() => go('/')}>Browse Cars →</button> <a className="btn whatsapp" href={WA_LINK} target="_blank" rel="noreferrer">💬 Ask Us</a></div>
+  </main>);
+}
+function CalculatorPage() {
+  return (<main><section className="page-hero"><div className="wrap"><p className="eyebrow light">★ Finance Calculator</p><h1>Plan Your Car Purchase</h1><p>Set your budget, deposit and repayment period — see your estimated monthly payment instantly.</p></div></section>
+    <section className="wrap narrow"><FinanceCalc priceKobo={2000000000} />
+      <div className="card center"><p>Found a car you love? Our team will walk you through the finance options.</p>
+      <a className="btn accent" href={PHONE_LINK}>📞 Call {PHONE_DISPLAY}</a></div></section></main>);
+}
+function DealersPage() {
+  const [meta, setMeta] = useState(null);
+  useEffect(() => { api('public/meta').then(setMeta).catch(() => {}); }, []);
+  return (<main><section className="page-hero"><div className="wrap"><p className="eyebrow light">★ Car Dealers</p><h1>Best Dealers In Your City</h1><p>Delgra Autos showroom plus our verified partner dealers.</p></div></section>
+    <section className="wrap"><div className="mx-dealer-grid">
+      <div className="mx-dealer"><div className="mx-dealer-ava">DA</div><span className="mx-dealer-count">{meta?.stats?.cars_in_stock || 0} Listings</span>
+        <h4>Delgra Autos Showroom</h4><p>📍 Port Harcourt, Rivers State<br />📞 <a href={PHONE_LINK}>{PHONE_DISPLAY}</a></p>
+        <button className="btn small accent" onClick={() => go('/')}>View Our Cars →</button></div>
+      {(meta?.dealers || []).map((d) => (<div className="mx-dealer" key={d.org_id}><div className="mx-dealer-ava">{(d.name || 'PA').split(' ').map((w) => w[0]).slice(0, 2).join('')}</div>
+        <span className="mx-dealer-count">{d.listings} Listing{d.listings == 1 ? '' : 's'}</span><h4>{d.name}</h4><p>📍 {d.city}, {d.state}</p>
+        <button className="btn small secondary" onClick={() => go('/?vendor=' + d.org_id)}>View Stock →</button></div>))}
+    </div></section></main>);
+}
+function FavoritesPage({ notify }) {
+  const [cars, setCars] = useState([]); const [favs, setFavs] = useState(getFavs());
+  useEffect(() => { const onF = () => setFavs(getFavs()); addEventListener('fav-changed', onF);
+    api('public/vehicles?limit=60').then((d) => setCars(d.vehicles)).catch((e) => notify(e.message, 'err'));
+    return () => removeEventListener('fav-changed', onF); }, []);
+  const mine = cars.filter((v) => favs.includes(v.id));
+  return (<main className="wrap"><h1>❤️ My Favourite Cars</h1>
+    {mine.length === 0 ? <div className="card empty">No favourites yet — tap the 🤍 heart on any car to save it here.</div>
+      : <div className="car-grid">{mine.map((v) => <VehicleCard key={v.id} v={v} favs={favs} compares={getCompare()} />)}</div>}</main>);
+}
+function ComparePage({ notify }) {
+  const [cars, setCars] = useState([]); const [cmp, setCmp] = useState(getCompare());
+  useEffect(() => { const onC = () => setCmp(getCompare()); addEventListener('compare-changed', onC);
+    api('public/vehicles?limit=60').then((d) => setCars(d.vehicles)).catch((e) => notify(e.message, 'err'));
+    return () => removeEventListener('compare-changed', onC); }, []);
+  const sel = cars.filter((v) => cmp.includes(v.id));
+  const rows = [['Price', (v) => naira(v.asking_price_kobo)], ['Year', (v) => v.year], ['Mileage', (v) => v.mileage?.toLocaleString() + ' km'], ['Transmission', (v) => v.transmission], ['Fuel', (v) => v.fuel], ['Engine', (v) => v.engine_size], ['Body type', (v) => v.body_type], ['Seats', (v) => v.seating], ['Location', (v) => `${v.city}, ${v.state}`], ['Seller', (v) => v.seller_badge], ['Inspection', (v) => String(v.inspection_summary?.outcome || 'Passed').replaceAll('_', ' ')]];
+  return (<main className="wrap"><h1>⇄ Compare Cars</h1>
+    {sel.length === 0 ? <div className="card empty">Nothing to compare yet — tap ⇄ on up to 3 cars to compare them side by side.</div>
+      : <div className="card" style={{ overflowX: 'auto' }}><table className="table cmp-table"><thead><tr><th></th>{sel.map((v) => <th key={v.id}><img className="cmp-img" src={carImage(v)} alt="" /><br />{v.year} {v.make} {v.model}<br /><button className="btn tiny secondary" onClick={() => toggleCompare(v.id)}>Remove</button></th>)}</tr></thead>
+        <tbody>{rows.map(([label, fn]) => <tr key={label}><td><strong>{label}</strong></td>{sel.map((v) => <td key={v.id}>{fn(v)}</td>)}</tr>)}
+          <tr><td></td>{sel.map((v) => <td key={v.id}><button className="btn small accent" onClick={() => go('/vehicle/' + v.id)}>View Car →</button></td>)}</tr></tbody></table></div>}</main>);
 }
 
 
@@ -623,52 +850,120 @@ function CaseForm({ act }) {
 }
 
 // ---------------- App shell ----------------
-function SiteFooter() {
-  return (<footer className="site-footer">
+function SiteFooter({ notify }) {
+  const [email, setEmail] = useState(''); const [done, setDone] = useState('');
+  const subscribe = async (e) => { e.preventDefault(); try { const d = await post('public/newsletter', { email }); setDone(d.message); setEmail(''); } catch (err2) { setDone(err2.message); } };
+  return (<footer className="site-footer mx-footer">
     <div className="wrap footer-grid">
-      <div><div className="footer-brand">🚗 {BRAND}</div><p>Port Harcourt's inspection-first car dealership. Quality inspected cars, honest prices, nationwide delivery.</p>
-        <div className="row"><a className="btn tiny accent" href={WA_LINK} target="_blank" rel="noreferrer">💬 WhatsApp</a><a className="btn tiny outline-light" href={PHONE_LINK}>📞 Call Us</a></div></div>
-      <div><h4>Quick Links</h4><a href="#/">Buy a Car</a><a href="#/sell">Sell Your Car</a><a href="#/how">Why Buy From Us</a><a href="#/login">Client Sign In</a></div>
-      <div><h4>Popular Makes</h4><a href="#/">Toyota</a><a href="#/">Honda</a><a href="#/">Lexus</a><a href="#/">Mercedes-Benz</a></div>
-      <div><h4>Visit Our Showroom</h4><p>📍 Aba Road, Port Harcourt<br />Rivers State, Nigeria</p><p>📞 <a href={PHONE_LINK}>{PHONE_DISPLAY}</a><br />🕗 Mon–Sat: 8:00am – 7:00pm</p></div>
+      <div><div className="footer-brand"><span className="logo-badge">D</span> {BRAND}</div>
+        <p>Port Harcourt's trusted car dealer marketplace. Inspected quality cars, verified documents, honest prices — delivered nationwide.</p>
+        <ul className="mx-foot-contact">
+          <li>📞 <a href={PHONE_LINK}>{PHONE_DISPLAY}</a></li>
+          <li>📍 Port Harcourt, Rivers State</li>
+          <li>🕗 Mon – Sat: 8:00am – 7:00pm</li>
+        </ul>
+        <div className="row wrap"><a className="btn tiny whatsapp" href={WA_LINK} target="_blank" rel="noreferrer">💬 WhatsApp</a><a className="btn tiny outline-light" href={PHONE_LINK}>📞 Call Us</a></div></div>
+      <div><h4>Quick Links</h4><a href="#/how">About Us</a><a href="#/">Latest Cars</a><a href="#/dealers">Our Dealers</a><a href="#/blog">Blog & Guides</a><a href="#/calculator">Finance Calculator</a><a href="#/services">Our Services</a></div>
+      <div><h4>Support Center</h4><a href="#/contact">Contact Us</a><a href="#/sell">Sell Your Car</a><a href="#/services">Inspection Service</a><a href="#/favorites">My Favourites</a><a href="#/compare">Compare Cars</a><a href="#/login">Client Sign In</a></div>
+      <div><h4>Newsletter</h4><p>Subscribe to get first access to fresh arrivals and price drops.</p>
+        <form className="mx-newsletter" onSubmit={subscribe}><input type="email" required placeholder="Your email address" value={email} onChange={(e) => setEmail(e.target.value)} /><button className="btn accent" type="submit">Subscribe →</button></form>
+        {done && <p className="mx-news-done">{done}</p>}</div>
     </div>
-    <div className="footer-bottom wrap"><span>© {new Date().getFullYear()} {BRAND}. All rights reserved.</span></div>
+    <div className="footer-bottom wrap"><span>© {new Date().getFullYear()} {BRAND} — All Rights Reserved.</span><span>📞 {PHONE_DISPLAY} · Port Harcourt, Nigeria</span></div>
   </footer>);
 }
 function App() {
-  const route = useHash(); const [user, setUser] = useState(undefined); const [toast, setToast] = useState('');
+  const rawRoute = useHash();
+  const [base, qsStr] = rawRoute.split('?');
+  const init = Object.fromEntries(new URLSearchParams(qsStr || ''));
+  if (init.vendor) init.vendor_org_id = init.vendor;
+  const [user, setUser] = useState(undefined); const [toast, setToast] = useState('');
+  const [drawer, setDrawer] = useState(false); const [searchOpen, setSearchOpen] = useState(false); const [kw, setKw] = useState('');
+  const [favCount, setFavCount] = useState(getFavs().length); const [cmpCount, setCmpCount] = useState(getCompare().length);
+  const [showTop, setShowTop] = useState(false); const [loaded, setLoaded] = useState(false);
   const notify = (m, kind) => { setToast(m); setTimeout(() => setToast(''), 6000); };
   useEffect(() => { api('auth/me').then((d) => setUser(d.user)).catch(() => setUser(null)); }, []);
+  useEffect(() => { const t = setTimeout(() => setLoaded(true), 700); return () => clearTimeout(t); }, []);
+  useEffect(() => {
+    const onF = () => setFavCount(getFavs().length), onC = () => setCmpCount(getCompare().length), onS = () => setShowTop(scrollY > 600);
+    addEventListener('fav-changed', onF); addEventListener('compare-changed', onC); addEventListener('scroll', onS);
+    return () => { removeEventListener('fav-changed', onF); removeEventListener('compare-changed', onC); removeEventListener('scroll', onS); };
+  }, []);
+  useEffect(() => { setDrawer(false); }, [base]);
   const logout = async () => { await post('auth/logout'); setUser(null); go('/'); };
-  const parts = route.split('/').filter(Boolean);
-  const portal = ['/buyer','/vendor','/inspector','/admin','/login','/register'].includes(route);
+  const parts = base.split('/').filter(Boolean);
+  const portal = ['/buyer','/vendor','/inspector','/admin','/login','/register'].includes(base);
+  const myAccount = user ? (user.role === 'buyer' ? '#/buyer' : ['dealer_owner','vendor_individual','dealer_staff'].includes(user.role) ? '#/vendor' : user.role === 'inspector' ? '#/inspector' : '#/admin') : '#/login';
+  const navLink = (label, active) => <a key={label} href={label === 'Home' ? '#/' : label === 'About' ? '#/how' : label === 'Contact' ? '#/contact' : '#/services'} className={active ? 'active' : ''}>{label}</a>;
   return (<div>
+    {!loaded && <div className="mx-preloader"><div className="mx-pre-box"><span className="mx-pre-logo">D</span><strong>{BRAND}</strong><div className="mx-pre-bar"><i /></div></div></div>}
     <div className="util-bar"><div className="wrap util-inner">
-      <span>📍 Aba Road, Port Harcourt</span><span className="hide-sm">🕗 Mon–Sat: 8am–7pm</span>
-      <span className="util-links"><a href={PHONE_LINK}>📞 {PHONE_DISPLAY}</a><a href={WA_LINK} target="_blank" rel="noreferrer">💬 WhatsApp</a></span>
+      <span>📞 <a href={PHONE_LINK} style={{ color: '#fff', textDecoration: 'none', fontWeight: 700 }}>{PHONE_DISPLAY}</a></span>
+      <span className="hide-sm">🕗 Mon–Sat: 8:00am – 7:00pm</span><span className="hide-sm">📍 Port Harcourt, Nigeria</span>
+      <span className="util-links">
+        {user ? <><a href={myAccount}>My Account</a><button className="linklike light" onClick={logout}>Sign Out</button></> : <><a href="#/login">Login</a><a href="#/register">Register</a></>}
+      </span>
     </div></div>
     <header className="topbar storefront">
-      <button className="brand" onClick={() => go('/')}><span className="logo-badge">P</span><span>{BRAND}<small>Port Harcourt · Nigeria</small></span></button>
-      <nav>
-        <a href="#/">Buy a Car</a><a href="#/sell">Sell Your Car</a><a href="#/how">Why Us</a>
-        {user ? <><a href={user.role === 'buyer' ? '#/buyer' : ['dealer_owner','vendor_individual'].includes(user.role) ? '#/vendor' : user.role === 'inspector' ? '#/inspector' : '#/admin'}>My Account</a><button className="btn tiny secondary" onClick={logout}>Sign Out</button></>
-          : <a href="#/login">Sign In</a>}
-        <a className="btn small accent nav-call" href={PHONE_LINK}>📞 Call Sales</a>
+      <button className="brand" onClick={() => go('/')}><span className="logo-badge">D</span><span>{BRAND}<small>Motors · Port Harcourt</small></span></button>
+      <nav className="mx-mainnav">
+        <a href="#/" className={base === '/' ? 'active' : ''}>Home</a>
+        <a href="#/how" className={base === '/how' ? 'active' : ''}>About</a>
+        <span className="mx-drop"><a href="#/">Inventory ▾</a>
+          <span className="mx-drop-menu"><a href="#/">All Cars</a><a href="#/?body=SUV">SUVs</a><a href="#/?body=Sedan">Sedans</a><a href="#/?premium=1">Luxury</a><a href="#/?max_kobo=2000000000">Under ₦20M</a><a href="#/compare">Compare Cars</a><a href="#/favorites">My Favourites</a></span></span>
+        <span className="mx-drop"><a href="#/services">Services ▾</a>
+          <span className="mx-drop-menu"><a href="#/services">All Services</a><a href="#/sell">Sell Your Car</a><a href="#/services">Car Sourcing</a><a href="#/calculator">Finance Calculator</a><a href="#/blog">Buying Guides</a></span></span>
+        <a href="#/dealers" className={base === '/dealers' ? 'active' : ''}>Dealers</a>
+        <a href="#/contact" className={base === '/contact' ? 'active' : ''}>Contact</a>
       </nav>
+      <div className="mx-nav-right">
+        <button className="mx-icon-btn" aria-label="Search cars" onClick={() => setSearchOpen(!searchOpen)}>🔍</button>
+        <a className="mx-icon-btn" href="#/favorites" aria-label="My favourites">🤍{favCount > 0 && <sup>{favCount}</sup>}</a>
+        <a className="mx-icon-btn" href="#/compare" aria-label="Compare cars">⇄{cmpCount > 0 && <sup>{cmpCount}</sup>}</a>
+        <a className="btn small accent mx-add-listing" href="#/sell">＋ Add Listing</a>
+        <button className="mx-icon-btn mx-burger" aria-label="Open menu" onClick={() => setDrawer(true)}>☰</button>
+      </div>
+      {searchOpen && <form className="mx-searchbar" onSubmit={(e) => { e.preventDefault(); go('/?q=' + encodeURIComponent(kw)); setSearchOpen(false); }}>
+        <input autoFocus placeholder="Search by make or model — e.g. Toyota Camry, Lexus…" value={kw} onChange={(e) => setKw(e.target.value)} />
+        <button className="btn accent" type="submit">Search</button></form>}
     </header>
+
+    {drawer && <div className="mx-drawer-wrap" onClick={() => setDrawer(false)}><aside className="mx-drawer" onClick={(e) => e.stopPropagation()}>
+      <button className="mx-drawer-x" onClick={() => setDrawer(false)} aria-label="Close menu">✕</button>
+      <div className="footer-brand" style={{ color: 'var(--navy)' }}><span className="logo-badge">D</span> {BRAND}</div>
+      <h4>Explore</h4>
+      <a href="#/">Home — Latest Cars</a><a href="#/how">About Us</a><a href="#/services">Our Services</a><a href="#/dealers">Our Dealers</a><a href="#/blog">Blog & Guides</a><a href="#/calculator">Finance Calculator</a><a href="#/contact">Contact Us</a>
+      <h4>By Body Type</h4>
+      <a href="#/?body=SUV">SUVs</a><a href="#/?body=Sedan">Sedans</a><a href="#/?premium=1">Luxury Cars</a><a href="#/compare">Compare Cars</a><a href="#/favorites">My Favourites</a>
+      <h4>Contact Info</h4>
+      <p>📞 <a href={PHONE_LINK}>{PHONE_DISPLAY}</a><br />📍 Port Harcourt, Rivers State<br />🕗 Mon–Sat: 8am–7pm</p>
+      <div className="row wrap"><a className="btn small accent" href="#/sell">Sell Your Car</a><a className="btn small whatsapp" href={WA_LINK} target="_blank" rel="noreferrer">💬 WhatsApp</a></div>
+      <p style={{ marginTop: '.8rem' }}>{user ? <><a href={myAccount}>My Account</a> · <button className="linklike" onClick={logout}>Sign Out</button></> : <><a href="#/login">Login</a> · <a href="#/register">Register</a></>}</p>
+    </aside></div>}
+
     {toast && <div className="toast">{toast}</div>}
-    {route === '/' && <Home notify={notify} />}
-    {route === '/how' && <AboutPage />}
-    {route === '/sell' && <SellPage />}
-    {route === '/login' && <Auth mode="login" user={user} setUser={setUser} notify={notify} />}
-    {route === '/register' && <Auth mode="register" user={user} setUser={setUser} notify={notify} />}
-    {route === '/buyer' && <Buyer user={user} setUser={setUser} notify={notify} />}
-    {route === '/vendor' && <Vendor user={user} notify={notify} />}
-    {route === '/inspector' && <Inspector user={user} notify={notify} />}
-    {route === '/admin' && <Admin user={user} notify={notify} />}
+    {base === '/' && <Home notify={notify} init={init} />}
+    {base === '/how' && <AboutPage />}
+    {base === '/services' && <ServicesPage />}
+    {base === '/contact' && <ContactPage />}
+    {base === '/blog' && <BlogPage />}
+    {parts[0] === 'blog' && parts[1] && <ArticlePage id={parts[1]} />}
+    {base === '/calculator' && <CalculatorPage />}
+    {base === '/dealers' && <DealersPage />}
+    {base === '/favorites' && <FavoritesPage notify={notify} />}
+    {base === '/compare' && <ComparePage notify={notify} />}
+    {base === '/sell' && <SellPage />}
+    {base === '/login' && <Auth mode="login" user={user} setUser={setUser} notify={notify} />}
+    {base === '/register' && <Auth mode="register" user={user} setUser={setUser} notify={notify} />}
+    {base === '/buyer' && <Buyer user={user} setUser={setUser} notify={notify} />}
+    {base === '/vendor' && <Vendor user={user} notify={notify} />}
+    {base === '/inspector' && <Inspector user={user} notify={notify} />}
+    {base === '/admin' && <Admin user={user} notify={notify} />}
     {parts[0] === 'vehicle' && parts[1] && <VehicleDetail id={parts[1]} notify={notify} />}
-    {!portal && <SiteFooter />}
+    {!portal && <SiteFooter notify={notify} />}
     {portal && <footer className="portal-foot">© {new Date().getFullYear()} {BRAND} — Client Portal</footer>}
+    {cmpCount > 0 && base !== '/compare' && <div className="mx-compare-bar"><span>⇄ {cmpCount} car(s) selected</span><button className="btn small accent" onClick={() => go('/compare')}>Compare Now</button><button className="btn tiny secondary" onClick={() => { localStorage.setItem('da_compare', '[]'); dispatchEvent(new Event('compare-changed')); }}>Clear</button></div>}
+    {showTop && <button className="mx-scrolltop" aria-label="Back to top" onClick={() => scrollTo({ top: 0, behavior: 'smooth' })}>↑</button>}
   </div>);
 }
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
