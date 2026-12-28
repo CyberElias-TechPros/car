@@ -385,16 +385,18 @@ function Home({ notify, init = {} }) {
 }
 
 function VehicleDetail({ id, notify }) {
-  const [v, setV] = useState(null); const [similar, setSimilar] = useState([]);
+  const [v, setV] = useState(null); const [similar, setSimilar] = useState([]); const [loadErr, setLoadErr] = useState('');
   const [qty, setQty] = useState(0); const [favs, setFavs] = useState(getFavs()); const [compares, setCompares] = useState(getCompare());
   useEffect(() => {
+    let cancelled = false;
     const onF = () => setFavs(getFavs()), onC = () => setCompares(getCompare());
     addEventListener('fav-changed', onF); addEventListener('compare-changed', onC);
-    api('public/vehicles/' + id).then(async (d) => { setV(d.vehicle);
-      try { const s = await api('public/vehicles?limit=12'); setSimilar(s.vehicles.filter((x) => x.id !== d.vehicle.id && (x.body_type === d.vehicle.body_type || x.make === d.vehicle.make)).slice(0, 3)); } catch {}
-    }).catch((e) => notify(e.message, 'err'));
-    return () => { removeEventListener('fav-changed', onF); removeEventListener('compare-changed', onC); };
+    api('public/vehicles/' + id).then(async (d) => { if (cancelled) return; setV(d.vehicle);
+      try { const s = await api('public/vehicles?limit=12'); if (!cancelled) setSimilar(s.vehicles.filter((x) => x.id !== d.vehicle.id && (x.body_type === d.vehicle.body_type || x.make === d.vehicle.make)).slice(0, 3)); } catch {}
+    }).catch((e) => { if (!cancelled) setLoadErr(e.message || 'Vehicle not found'); });
+    return () => { cancelled = true; removeEventListener('fav-changed', onF); removeEventListener('compare-changed', onC); };
   }, [id]);
+  if (loadErr) return <main className="wrap"><div className="card empty"><h2>This car isn’t available</h2><p className="muted">{loadErr} — it may have been sold or withdrawn.</p><p><a className="btn accent" href="#/cars">Browse all cars →</a></p></div></main>;
   if (!v) return <main className="wrap"><div className="card">Loading this beautiful car…</div></main>;
   const insp = v.inspection_summary || {};
   const gallery = [...new Set([(v.media || []).filter((m) => m.url).map((m) => m.url), carImage(v)].flat())];
