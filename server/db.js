@@ -21,7 +21,8 @@ for (const f of readdirSync(join(root, 'migrations')).filter((f) => f.endsWith('
 
 // Idempotent column additions (SQLite has no ADD COLUMN IF NOT EXISTS; migrations re-run every boot).
 const extraCols = {
-  vendor_profiles: { plan: "TEXT DEFAULT 'launch'", plan_expires_at: 'TEXT' },
+  vendor_profiles: { plan: "TEXT DEFAULT 'launch'", plan_expires_at: 'TEXT', auto_renew: 'INTEGER DEFAULT 0', gateway_subscription_code: "TEXT DEFAULT ''", next_billing_at: 'TEXT' },
+  plan_purchases: { auto_renew: 'INTEGER DEFAULT 0', gateway_plan_code: "TEXT DEFAULT ''" },
   vehicles: { featured: 'INTEGER DEFAULT 0' },
   users: { phone_verified: 'INTEGER DEFAULT 0' },
   verifications: { nin_hash: "TEXT DEFAULT ''", nin_last4: "TEXT DEFAULT ''" },

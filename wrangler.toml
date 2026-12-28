@@ -1,0 +1,31 @@
+# Delgra Autos — Cloudflare Worker deployment ($0 free tier: Workers 100k req/day,
+# D1 5GB, R2 10GB-month, egress free — verify current limits in docs/FREE_SERVICE_CATALOGUE.md).
+name = "delgra-autos"
+main = "worker/index.js"
+compatibility_date = "2025-01-01"
+compatibility_flags = ["nodejs_compat"]
+
+[assets]
+directory = "web/dist"
+binding = "ASSETS"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "delgra-autos"
+database_id = "REPLACE_WITH_D1_DATABASE_ID"   # wrangler d1 create delgra-autos
+
+[[r2_buckets]]
+binding = "FILES"
+bucket_name = "delgra-autos-files"            # wrangler r2 bucket create delgra-autos-files
+
+[[r2_buckets]]
+binding = "BACKUPS"
+bucket_name = "delgra-autos-backups"          # wrangler r2 bucket create delgra-autos-backups
+
+[triggers]
+crons = ["0 */6 * * *"]   # scheduled() -> internal/cron (auto-hide, reminders, plan notices, R2 backup dump)
+
+[vars]
+NODE_ENV = "production"
+# DEMO_MODE left unset = demo gates OFF? No: code treats unset as demo ON (dev default).
+# For strict production set:  DEMO_MODE = "0"   (and secrets via `wrangler secret put`)

@@ -11,9 +11,13 @@
     "start": "node server/index.js",
     "seed": "node server/seed.js",
     "backup": "node scripts/backup.js",
-    "test": "node --test test/domain.test.js test/api.test.js",
-    "check": "node --check server/index.js && node --check server/domain.js && node --check server/db.js"
+    "test": "node --test test/domain.test.js test/api.test.js && node worker/harness.mjs",
+    "check": "node --check server/index.js && node --check server/domain.js && node --check server/db.js && node --check worker/index.js",
+    "test:worker": "node worker/harness.mjs",
+    "gen:worker": "python3 scripts/gen-worker.py"
   },
-  "engines": { "node": ">=22" },
+  "engines": {
+    "node": ">=22"
+  },
   "license": "SEE LICENSES in docs/OPEN_SOURCE_LICENSE_REGISTER.md"
 }

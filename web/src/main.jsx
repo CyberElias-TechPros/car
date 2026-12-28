@@ -599,6 +599,7 @@ function Buyer({ user, setUser, notify }) {
     {notifs.length > 0 && <div className="card"><h3>🔔 Latest updates</h3>{notifs.slice(0, 6).map((n) => <p key={n.id}><strong>{n.title}</strong> — {n.body} <span className="muted">{fmtDate(n.created_at)}</span></p>)}</div>}
     <VerifyCard user={user} setUser={setUser} notify={notify} />
     <KycNinBox notify={notify} /><PhoneOtpBox user={user} notify={notify} />
+    <PushBox notify={notify} /><DataRightsBox notify={notify} />
     <div className="card"><h3>Level-2 identity document (manual review)</h3><p className="muted">Upload a clear ID document photo. It is stored privately, access-logged, and only the outcome is recorded. Required before high-intent progression at staff discretion.</p>
       <input type="file" accept="image/*" onChange={requestL2} disabled={docBusy} />{docBusy && ' Uploading…'}</div>
     <h2>My deals</h2>
@@ -644,6 +645,8 @@ function Vendor({ user, notify }) {
       <p className="muted small">Full account numbers are never stored — only last 4. Bank ownership is verified by staff before first settlement; changes need dual approval.</p></div>
 
     <PlanBox notify={notify} />
+    <VendorDelivery notify={notify} />
+    <DataRightsBox notify={notify} />
     <div className="card"><h3>👥 Dealer Team</h3><p className="muted">Invite staff to manage stock with you (dealer accounts).</p>
       <div className="row wrap"><input placeholder="Staff email" value={invite.email} onChange={(e) => setInvite({ ...invite, email: e.target.value })} /><input placeholder="Staff name" value={invite.display_name} onChange={(e) => setInvite({ ...invite, display_name: e.target.value })} />
       <select value={invite.role_in_org} onChange={(e) => setInvite({ ...invite, role_in_org: e.target.value })}><option value="sales">Sales</option><option value="manager">Manager</option><option value="accounts">Accounts</option></select>
@@ -719,6 +722,7 @@ function Admin({ user, notify }) {
     {msg && <p className="msg">{msg}</p>}
     {tab === 'overview' && <div className="kpis">{Object.entries(data.kpis || {}).map(([k, v]) => <div className="card kpi" key={k}><span>{v}</span><label>{k.replaceAll('_', ' ')}</label></div>)}
       <div className="card"><strong>Launch scope reminder:</strong> Port Harcourt pilot (5–10 vendors, 20–30 inspected vehicles). Payment custody/escrow is BLOCKED until written bank/provider + legal confirmation — this console orchestrates approvals only.</div></div>}
+    {tab === 'overview' && <><AdminAnalytics notify={notify} /><AdminFinanceApps notify={notify} /></>}
     {tab === 'leads' && <><h2>Sales Leads — website enquiries</h2>{(data.leads||[]).map((l) => <LeadRow key={l.id} l={l} act={act} />)}{(data.leads||[]).length===0 && <div className="card">No leads yet — enquiries from the website will appear here.</div>}</>}
     {tab === 'vehicles' && <><h2>Vehicles & publication gate</h2>
       {data.vehicles.map((v) => <div className="card" key={v.id}><strong>{v.year} {v.make} {v.model}</strong> <Badge>{v.status.replaceAll('_', ' ')}</Badge> <Badge tone="info">{v.ownership_type}</Badge>
@@ -1539,15 +1543,92 @@ function PhoneOtpBox({ user, notify }) {
     {dev && <p className="devnote">Dev mode code: <code>{dev}</code></p>}
     <div className="row" style={{ marginTop: '.6rem' }}><input placeholder="6-digit code" value={code} onChange={(e) => setCode(e.target.value)} inputMode="numeric" /><button className="btn small accent" onClick={verify}>Verify</button></div></div>);
 }
+// ---------------- Full-implementation UI pack 2 ----------------
+function SkipLink() {
+  const go2 = (e) => { e.preventDefault(); const h = document.querySelector('main h1, main h2'); if (h) { h.setAttribute('tabindex', '-1'); h.focus({ preventScroll: false }); } };
+  return <a className="mx3-skip" href="#main-content" onClick={go2}>Skip to main content</a>;
+}
+function AdminAnalytics({ notify }) {
+  const [a, setA] = useState(null);
+  useEffect(() => { api('admin/analytics').then((d) => setA(d.analytics)).catch(() => {}); }, []);
+  if (!a) return null;
+  const lines = [...(a.vehicles_by_status || []).map((r) => `Vehicles · ${r.status}: ${r.n}`), ...(a.deals_by_status || []).map((r) => `Deals · ${r.status}: ${r.n}`)];
+  return (<div className="card" style={{ marginBottom: '1rem' }}><h3>📊 Analytics</h3>
+    <div className="mx3-stat-grid">
+      <div><strong>{a.published_cars}</strong><span>Cars live</span></div>
+      <div><strong>{a.completed_deals}/{a.total_deals}</strong><span>Deals completed</span></div>
+      <div><strong>{naira(a.revenue_kobo || 0)}</strong><span>Revenue recorded</span></div>
+      <div><strong>{a.leads}</strong><span>Website leads</span></div>
+      <div><strong>{a.pending_reviews}</strong><span>Reviews pending</span></div>
+      <div><strong>{a.new_finance_applications}</strong><span>Finance apps new</span></div>
+    </div>
+    <p className="muted small">{lines.join(' · ')}{(a.active_plans || []).length ? ` · Plans: ${(a.active_plans || []).map((r) => `${r.plan} ×${r.n}`).join(', ')}` : ''}</p>
+  </div>);
+}
+function AdminFinanceApps({ notify }) {
+  const [rows, setRows] = useState([]);
+  const load = () => api('admin/finance-applications').then((d) => setRows(d.applications || [])).catch(() => {});
+  useEffect(load, []);
+  if (!rows.length) return null;
+  const setStatus = async (id, status) => { try { await post(`admin/finance-applications/${id}/status`, { status }); notify('Application marked ' + status); load(); } catch (e) { notify(e.message, 'err'); } };
+  return (<div className="card"><h3>📋 Finance Applications ({rows.length})</h3>
+    {rows.map((r) => (<div className="row between wrap" key={r.id} style={{ borderBottom: '1px solid var(--line)', padding: '.45rem 0' }}>
+      <span><strong>{r.name}</strong> · {r.phone}<br /><span className="muted small">Wants {naira(r.amount_kobo || 0)} · deposit {naira(r.deposit_kobo || 0)} · {r.months || '—'} mo · ~{naira(r.monthly_kobo || 0)}/mo · <Badge>{r.status}</Badge></span></span>
+      <span className="row"><button className="btn tiny secondary" onClick={() => setStatus(r.id, 'contacted')}>Mark Contacted</button><button className="btn tiny accent" onClick={() => setStatus(r.id, 'approved')}>Approve</button><button className="btn tiny danger" onClick={() => setStatus(r.id, 'declined')}>Decline</button></span>
+    </div>))}
+  </div>);
+}
+function VendorDelivery({ notify }) {
+  const [deals, setDeals] = useState([]); const [sel, setSel] = useState({});
+  const load = () => api('vendor/deals').then((d) => setDeals(d.deals || [])).catch(() => {});
+  useEffect(load, []);
+  if (!deals.length) return null;
+  const upd = async (id) => { const s = sel[id]; if (!s) return; try { await post(`deals/${id}/delivery`, { status: s }); notify('Delivery updated ✓'); load(); } catch (e) { notify(e.message, 'err'); } };
+  return (<div className="card"><h3>🚚 My Deals &amp; Delivery</h3>
+    {deals.map((d) => (<div className="row between wrap" key={d.id} style={{ borderBottom: '1px solid var(--line)', padding: '.45rem 0' }}>
+      <span><strong>{d.code}</strong> · {d.year} {d.make} {d.model} · <Badge>{d.status.replaceAll('_', ' ')}</Badge> · delivery: <strong>{(d.delivery_status || 'not started').replaceAll('_', ' ')}</strong></span>
+      <span className="row"><select aria-label="Delivery status" value={sel[d.id] || ''} onChange={(e) => setSel({ ...sel, [d.id]: e.target.value })}><option value="">Update delivery…</option><option value="dispatched">Dispatched</option><option value="in_transit">In transit</option><option value="delivered">Delivered</option></select>
+      <button className="btn tiny accent" onClick={() => upd(d.id)}>Update</button></span>
+    </div>))}
+  </div>);
+}
+function DataRightsBox({ notify }) {
+  const exp = async () => { try { const d = await api('buyer/data-export'); const blob = new Blob([JSON.stringify(d, null, 2)], { type: 'application/json' }); const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'delgra-my-data.json'; a.click(); URL.revokeObjectURL(a.href); notify('Your data export downloaded ✓'); } catch (e) { notify(e.message, 'err'); } };
+  const close = async () => { if (!confirm('Close your account? Your profile data will be scrubbed immediately. This cannot be undone.')) return; try { const d = await post('buyer/account/close', { confirm: true }); notify(d.message); setTimeout(() => { location.hash = '#/'; location.reload(); }, 1200); } catch (e) { notify(e.message, 'err'); } };
+  return (<div className="card"><h3>🔐 Your Data Rights</h3>
+    <p className="muted small">Under the Nigeria Data Protection Act you can export or delete your personal data at any time.</p>
+    <div className="row wrap"><button className="btn small secondary" onClick={exp}>⬇ Export My Data (JSON)</button><button className="btn small danger" onClick={close}>Close &amp; Delete My Account</button></div>
+  </div>);
+}
+function PushBox({ notify }) {
+  const [on, setOn] = useState(false);
+  const enable = async () => {
+    try {
+      if (!('Notification' in window) || !('serviceWorker' in navigator)) { notify('Push notifications are not supported on this browser.', 'err'); return; }
+      const { public_key } = await api('public/push-key');
+      if (!public_key) { notify('Push notifications are not configured on the server yet.', 'err'); return; }
+      const perm = await Notification.requestPermission(); if (perm !== 'granted') { notify('Notification permission denied.', 'err'); return; }
+      const reg = await navigator.serviceWorker.ready;
+      const key = Uint8Array.from(atob(public_key.replace(/-/g, '+').replace(/_/g, '/')).split('').map((c) => c.charCodeAt(0)));
+      const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
+      await post('buyer/push/subscriptions', { subscription: sub.toJSON() });
+      setOn(true); notify('✓ Push notifications enabled');
+    } catch (e) { notify(e.message, 'err'); }
+  };
+  return (<div className="card"><h3>🔔 Push Notifications</h3>
+    {on ? <p>✓ Enabled — deal and delivery updates will arrive as push notifications.</p> : <><p className="muted small">Get instant alerts for deal progress, delivery and plan expiry.</p><button className="btn small accent" onClick={enable}>Enable Push Notifications</button></>}
+  </div>);
+}
 function PlanBox({ notify }) {
-  const [data, setData] = useState(null);
+  const [data, setData] = useState(null); const [autoRenew, setAutoRenew] = useState(false);
   const load = () => api('vendor/plan').then(setData).catch(() => {});
   useEffect(load, []);
   if (!data) return null;
-  const buy = async (plan) => { try { const d = await post('vendor/plan/purchase', { plan, provider: 'paystack' }); if (d.authorization_url) { notify('Opening secure checkout…'); open(d.authorization_url, '_blank'); } else notify(d.activated ? `✓ ${plan} plan active` : 'Plan reserved — complete payment or wait for finance confirmation.'); load(); } catch (e) { notify(e.message, 'err'); } };
+  const buy = async (plan) => { try { const d = await post('vendor/plan/purchase', { plan, provider: 'paystack', auto_renew: autoRenew }); if (d.authorization_url) { notify('Opening secure checkout…'); open(d.authorization_url, '_blank'); } else notify(d.activated ? `✓ ${plan} plan active` : 'Plan reserved — complete payment or wait for finance confirmation.'); load(); } catch (e) { notify(e.message, 'err'); } };
   const names = { launch: 'Launch (Free)', standard: 'Standard — ₦25,000/15 days', featured: 'Featured — ₦45,000/30 days', premium: 'Premium Dealer — ₦120,000/60 days' };
   return (<div className="card"><h3>💎 Dealer Plan</h3>
-    <p>Current: <strong>{names[data.plan.plan] || data.plan.plan}</strong> · up to {data.plan.limit} published cars{data.plan.expires_at ? ` · renews/expires ${fmtDate(data.plan.expires_at)}` : ''}</p>
+    <p>Current: <strong>{names[data.plan.plan] || data.plan.plan}</strong> · up to {data.plan.limit} published cars{data.plan.expires_at ? ` · renews/expires ${fmtDate(data.plan.expires_at)}` : ''}{data.plan.auto_renew ? ' · 🔁 auto-renew ON' : ''}</p>
+    <label className="row" style={{ alignItems: 'center', gap: '.4rem', margin: '.7rem 0' }}><input type="checkbox" checked={autoRenew} onChange={(e) => setAutoRenew(e.target.checked)} /> Auto-renew monthly via gateway subscription</label>
     <div className="row wrap">{['standard', 'featured', 'premium'].map((pl) => <button key={pl} className={'btn small ' + (data.plan.plan === pl ? 'secondary' : 'accent')} onClick={() => buy(pl)}>{data.plan.plan === pl ? '✓ Current' : 'Upgrade: ' + names[pl]}</button>)}</div>
     {(data.purchases || []).filter((x) => x.status === 'created').length > 0 && <p className="muted small">⏳ {data.purchases.filter((x) => x.status === 'created').length} purchase(s) awaiting payment confirmation.</p>}
   </div>);
@@ -1635,6 +1716,7 @@ function App() {
   const myAccount = user ? (user.role === 'buyer' ? '#/buyer' : ['dealer_owner','vendor_individual','dealer_staff'].includes(user.role) ? '#/vendor' : user.role === 'inspector' ? '#/inspector' : '#/admin') : '#/login';
   const navLink = (label, active) => <a key={label} href={label === 'Home' ? '#/' : label === 'About' ? '#/how' : label === 'Contact' ? '#/contact' : '#/services'} className={active ? 'active' : ''}>{label}</a>;
   return (<div>
+    <SkipLink />
     {!loaded && <div className="mx-preloader"><div className="mx-pre-box"><span className="mx-pre-logo">D</span><strong>{BRAND}</strong><div className="mx-pre-bar"><i /></div></div></div>}
     <div className="util-bar"><div className="wrap util-inner">
       <span>📞 <a href={PHONE_LINK} style={{ color: '#fff', textDecoration: 'none', fontWeight: 700 }}>{PHONE_DISPLAY}</a></span>

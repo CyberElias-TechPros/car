@@ -26,10 +26,25 @@
 | Zones Port Harcourt pilot (§4) | 1 | ✅ Seeded tiers; admin CRUD via API |
 | PWA installable, offline shell | 3 | ✅ Service worker precaches shell + hero + fonts; network-first with offline fallback |
 | Browser-local AI (image dedupe, VIN advisory) | 3 | ✅ VIN check-digit advisory built; dedupe = SHA-256 stored (UI later) |
-| Cloudflare Workers/D1/R2 production port | 4 | 📐 Config + port plan only (T-08) — current runtime is Node/SQLite |
+| Cloudflare Workers/D1/R2 production port | 4 | ✅ worker/index.js generated from server/index.js (D1 async data layer + R2 uploads/backups + ASSETS frontend + cron trigger), verified locally by worker/harness.mjs; Node/SQLite runtime unchanged. Owner still provisions the account (T-08) |
 | Dealer subscription plans + featured listings (§12 R4) | 2 | ✅ Plans, purchases (manual/gateway confirm), publish-limit enforcement, featured sort/badges built |
 | Reviews, finance applications, delivery tracking | 2 | ✅ Built (moderated reviews; finance application intake; delivery status events) |
 | Legal pages (Terms/Privacy/Refunds) + cookie consent | 2 | ✅ Built (NDPA-oriented copy; counsel review still advised pre-launch) |
 | Auctions, native mobile apps, direct lending | 6 | Future (explicitly out of scope until pilot economics proven) |
 
 Acceptance gates (master prompt §22): G1–G5 ✅ for MVP-1 scope · G6 ⚠️ (Resend/Brevo adapters built, keys not supplied — console mode tested) · G7 ✅ (no paid deps) · G8 ✅ (quota ledger) · G9 ⚠️ (deployable via Docker/self-host; no public deploy performed — needs owner account/hardware) · G10 ⚠️ (sandbox preview verified; production verification pending owner deploy) · G11: tests act as independent check (21/21).
+
+## Completion pass (2026-12-28, "do all of it")
+| Item | Status |
+|---|---|
+| Gateway-initiated refunds (Paystack/Flutterwave refund APIs) | ✅ Wired into refund lifecycle; unconfigured gateway keeps manual flow; configured-but-failing gateway returns 502 (never fakes success) |
+| Dealer plan auto-renew (gateway plans/subscriptions) | ✅ createGatewayPlan + plan purchase auto_renew + subscription.create webhook + expiry notices via cron |
+| Scheduled backups | ✅ In-process scheduler (BACKUP_INTERVAL_HOURS), POST /internal/cron {backup:true}, scripts/backup.js CLI; Worker: R2 JSON dump on cron |
+| Monitoring/alerts | ✅ ALERT_WEBHOOK_URL JSON alerts on server_error/backup_failed; health endpoint reports uptime/memory |
+| NDPA self-serve data export + account close | ✅ GET /buyer/data-export (JSON download in buyer/vendor UI), POST /buyer/account/close (scrubs profile, deletes sessions/push subs, anonymised retention note) |
+| Web Push subscriptions | ✅ VAPID (RFC 8291 aes128gcm, stdlib-only implementation in providers.js), /public/push-key, buyer push subscribe/unsubscribe/test, SW push handler |
+| Finance-applications admin UI | ✅ Admin overview: analytics panel + finance applications queue (contacted/approved/declined) |
+| Vendor delivery UI | ✅ Vendor portal "My Deals & Delivery" (dispatched/in_transit/delivered) |
+| SEO/accessibility | ✅ Meta description, canonical, OpenGraph/Twitter, JSON-LD AutoDealer schema, skip-link, :focus-visible outlines |
+| Production strict-mode readiness | ✅ Tests run DEMO_MODE=0 (25/25); DEMO_MODE=0 restores all gates; Worker vars note in wrangler.toml |
+| Cloudflare Workers/D1/R2 port | ✅ Generated + harness-verified (see T-08) |

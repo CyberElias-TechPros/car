@@ -8,7 +8,8 @@ import { fileURLToPath } from 'node:url';
 import { db, q, qa, run, uid, nowISO, audit, DATA_DIR } from './db.js';
 import * as D from './domain.js';
 import { hashPassword, verifyPassword, randomToken, hashToken, totpSecret, verifyTotp, otpauthUrl, encryptSecret } from './security.js';
-import { sendEmail, sendSms, sendWhatsApp, initializePayment, verifyPaystackWebhook, verifyFlutterwaveWebhook, verifyNIN, sha256 } from './providers.js';
+import { sendEmail, sendSms, sendWhatsApp, initializePayment, verifyPaystackWebhook, verifyFlutterwaveWebhook, verifyNIN, refundPayment, createGatewayPlan, sendWebPush, sha256 } from './providers.js';
+import { runBackup } from './backup.js';
 import { dirname } from 'node:path';
 import { gzipSync } from 'node:zlib';
 
@@ -106,7 +107,7 @@ function publishLimitError(v) {
 function activatePlan(purchase, ref, actorId) {
   const days = { standard: 15, featured: 30, premium: 60 }[purchase.plan] || 0;
   const exp = days ? new Date(Date.now() + days * 864e5).toISOString() : null;
-  run(`UPDATE vendor_profiles SET plan=?, plan_expires_at=?, updated_at=? WHERE org_id=?`, purchase.plan, exp, nowISO(), purchase.org_id);
+  run(`UPDATE vendor_profiles SET plan=?, plan_expires_at=?, auto_renew=?, next_billing_at=?, updated_at=? WHERE org_id=?`, purchase.plan, exp, purchase.auto_renew ? 1 : 0, exp, nowISO(), purchase.org_id);
   run(`UPDATE plan_purchases SET status='activated', provider_ref=?, updated_at=? WHERE id=?`, ref || '', nowISO(), purchase.id);
   audit(actorId, 'plan.activated', 'vendor', purchase.org_id, { plan: purchase.plan, purchase: purchase.id }, '');
 }
@@ -148,6 +149,10 @@ function applyProviderConfirmed(p, ref, actorId) {
   }
   audit(actorId, 'payment.provider_confirmed', 'payment', p.id, { ref }, '');
   return true;
+}
+function alertHook(event, detail = '') {
+  const url = process.env.ALERT_WEBHOOK_URL; if (!url) return;
+  fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ event, detail: String(detail).slice(0, 500), at: new Date().toISOString(), service: 'delgra-autos' }) }).catch(() => {});
 }
 const rateMap = new Map();
 function rateLimited(key, max, windowMs) {
@@ -198,7 +203,7 @@ const server = http.createServer(async (req, res) => {
     if (IS_PROD && req.method === 'POST' && req.headers.origin) { try { if (new URL(req.headers.origin).host !== req.headers.host) return err(res, 403, 'Cross-origin request blocked'); } catch { return err(res, 403, 'Cross-origin request blocked'); } }
 
     // ----- health / public -----
-    if (route === 'health') return json(res, 200, { ok: true, service: 'managed-vehicle-marketplace', env: IS_PROD ? 'production' : 'development', demo_mode: DEMO_MODE, time: nowISO() });
+    if (route === 'health') return json(res, 200, { ok: true, service: 'managed-vehicle-marketplace', env: IS_PROD ? 'production' : 'development', demo_mode: DEMO_MODE, time: nowISO(), uptime_s: Math.round(process.uptime()), memory_mb: Math.round(process.memoryUsage().rss / 1048576) });
     if (route === 'public/meta' && req.method === 'GET') {
       freshPublished();
       return json(res, 200, {
@@ -252,6 +257,11 @@ const server = http.createServer(async (req, res) => {
         if (pay) { applyProviderConfirmed(pay, ref, null); audit(null, 'payment.webhook_confirmed', 'payment', pay.id, { provider: 'paystack' }, ip); return json(res, 200, { received: true, status: 'provider_confirmed' }); }
         const pur = q(`SELECT * FROM plan_purchases WHERE id=?`, ref);
         if (pur && pur.status === 'created') { activatePlan(pur, ref, null); return json(res, 200, { received: true, plan_activated: pur.plan }); }
+      }
+      if (evt.event === 'subscription.create') {
+        const vp = q(`SELECT vp.org_id FROM vendor_profiles vp JOIN users u ON u.id=vp.user_id WHERE u.email=?`, data.email || '');
+        if (vp) run(`UPDATE vendor_profiles SET gateway_subscription_code=?, auto_renew=1, updated_at=? WHERE org_id=?`, data.subscription_code || '', nowISO(), vp.org_id);
+        return json(res, 200, { received: true, subscription_linked: !!vp });
       }
       return json(res, 200, { received: true });
     }
@@ -652,12 +662,14 @@ const server = http.createServer(async (req, res) => {
       const vp = vpFor(u.id); if (!vp) return err(res, 404, 'Dealer profile not found');
       const plan = String(B.plan || ''); if (!PLANS[plan]) return err(res, 422, 'Unknown plan');
       const id = uid('pp_'); const price = PLANS[plan].price_kobo;
-      run(`INSERT INTO plan_purchases(id,org_id,plan,amount_kobo,status,provider,provider_ref,created_by,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?)`, id, vp.org_id, plan, price, 'created', B.provider || 'manual', '', u.id, nowISO(), nowISO());
+      run(`INSERT INTO plan_purchases(id,org_id,plan,amount_kobo,status,provider,provider_ref,auto_renew,created_by,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)`, id, vp.org_id, plan, price, 'created', B.provider || 'manual', '', (B.auto_renew ? 1 : 0), u.id, nowISO(), nowISO());
       if (price === 0) { activatePlan({ id, org_id: vp.org_id, plan }, '', u.id); return json(res, 201, { ok: true, purchase_id: id, activated: true, plan }); }
-      let gw = null;
+      let gw = null; const autoRenew = !!B.auto_renew;
       if (B.provider === 'paystack' || B.provider === 'flutterwave') {
-        gw = await initializePayment({ provider: B.provider, amountKobo: price, email: u.email, reference: id, callbackUrl: B.callback_url || '' });
-        if (gw.ok) run(`UPDATE plan_purchases SET provider=?, provider_ref=?, updated_at=? WHERE id=?`, B.provider, id, nowISO(), id);
+        let planCode = null;
+        if (autoRenew) { const gp = await createGatewayPlan({ provider: B.provider, name: 'Delgra ' + plan, amountKobo: price }); if (gp.ok) planCode = gp.plan_code; }
+        gw = await initializePayment({ provider: B.provider, amountKobo: price, email: u.email, reference: id, callbackUrl: B.callback_url || '', planCode });
+        if (gw.ok) run(`UPDATE plan_purchases SET provider=?, provider_ref=?, auto_renew=?, gateway_plan_code=?, updated_at=? WHERE id=?`, B.provider, id, autoRenew ? 1 : 0, planCode || '', nowISO(), id);
       }
       return json(res, 201, { ok: true, purchase_id: id, amount_kobo: price, plan, status: 'pending_confirmation', authorization_url: gw?.ok ? gw.authorization_url : null, gateway_error: gw && !gw.ok ? gw.error : null, message: 'Plan reserved. Complete payment with the gateway link, or our finance team confirms your bank transfer — the plan activates on confirmation.' });
     }
@@ -939,10 +951,16 @@ const server = http.createServer(async (req, res) => {
       const caseId = uid('case_');
       run(`INSERT INTO support_cases(id,deal_id,type,status,owner_id,severity,summary,evidence_note,approved_by,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)`,
         caseId, p.deal_id, B.reason || 'refund', 'open', u.id, 'high', `Refund of ${amt} kobo requested`, B.evidence_note || B.provider_ref || '', u.id, nowISO(), nowISO());
+      let gatewayRefund = null;
+      if (p.provider === 'paystack' || p.provider === 'flutterwave') {
+        const gr = await refundPayment({ provider: p.provider, reference: p.provider_ref || p.id, amountKobo: amt, reason: B.reason || 'customer_return' });
+        if (gr.ok) gatewayRefund = gr;
+        else if (gr.configured) return err(res, 502, 'Gateway refund failed: ' + gr.error + ' — retry, or refund manually via the provider dashboard');
+      }
       run(`UPDATE payment_intents SET status='refund_pending',updated_at=? WHERE id=?`, nowISO(), p.id);
       run(`INSERT INTO ledger_entries(id,deal_id,account,amount_kobo,memo,created_by,created_at) VALUES(?,?,?,?,?,?,?)`, uid('led_'), p.deal_id, 'refund', -amt, `Refund ${B.reason || ''} case ${caseId}`, u.id, nowISO());
       audit(u.id, 'payment.refund_initiated', 'payment', p.id, { amount_kobo: amt, case: caseId }, ip);
-      return json(res, 201, { ok: true, case_id: caseId, status: 'refund_pending' });
+      return json(res, 201, { ok: true, case_id: caseId, status: 'refund_pending', gateway_refund: gatewayRefund ? { provider: p.provider, ref: gatewayRefund.ref } : null });
     }
     if (seg[0] === 'admin' && seg[1] === 'payments' && seg[2] && seg[3] === 'refund-complete' && req.method === 'POST') {
       const u = needUser(req, res, ['finance','super_admin']); if (!u) return;
@@ -1015,6 +1033,50 @@ const server = http.createServer(async (req, res) => {
     if (route === 'admin/cases' && req.method === 'GET') {
       const u = needUser(req, res, D.STAFF_ROLES); if (!u) return;
       return json(res, 200, { cases: qa(`SELECT * FROM support_cases ORDER BY created_at DESC`) });
+    }
+    if (route === 'buyer/data-export' && req.method === 'GET') {
+      const u = needUser(req, res); if (!u) return;
+      return json(res, 200, { exported_at: nowISO(), profile: q(`SELECT id,email,phone,phone_verified,role,display_name,email_verified,verification_level,totp_enabled,status,created_at,updated_at FROM users WHERE id=?`, u.id),
+        deals: qa(`SELECT * FROM deals WHERE buyer_id=? ORDER BY created_at DESC`, u.id),
+        reviews: qa(`SELECT * FROM reviews WHERE user_id=? ORDER BY created_at DESC`, u.id),
+        verifications: qa(`SELECT id,level,provider,status,result_code,nin_last4,created_at,decided_at FROM verifications WHERE user_id=? ORDER BY created_at DESC`, u.id),
+        notifications: qa(`SELECT * FROM notifications WHERE user_id=? ORDER BY created_at DESC LIMIT 200`, u.id),
+        finance_applications: qa(`SELECT * FROM finance_applications WHERE user_id=? ORDER BY created_at DESC`, u.id) });
+    }
+    if (route === 'buyer/account/close' && req.method === 'POST') {
+      const u = needUser(req, res); if (!u) return;
+      if (B.confirm !== true) return err(res, 422, 'Send {confirm:true} to close your account');
+      run(`DELETE FROM sessions WHERE user_id=?`, u.id);
+      run(`DELETE FROM push_subscriptions WHERE user_id=?`, u.id);
+      run(`UPDATE users SET status='closed', email=?, display_name='Deleted User', phone='', phone_verified=0, totp_enabled=0, totp_secret=NULL, updated_at=? WHERE id=?`, `closed-${u.id}@deleted.local`, nowISO(), u.id);
+      audit(u.id, 'account.closed', 'user', u.id, {}, ip);
+      res.setHeader('Set-Cookie', `${COOKIE}=; HttpOnly; Path=/; Max-Age=0; SameSite=Lax`);
+      return json(res, 200, { ok: true, message: 'Account closed. Personal profile data has been scrubbed; transaction records are retained anonymised as required by law.' });
+    }
+    if (route === 'public/push-key' && req.method === 'GET') return json(res, 200, { public_key: process.env.VAPID_PUBLIC_KEY || null });
+    if (route === 'buyer/push/subscriptions' && req.method === 'POST') {
+      const u = needUser(req, res); if (!u) return;
+      const sub = B.subscription || {}; const endpoint = String(sub.endpoint || ''); const keys = sub.keys || {};
+      if (!endpoint || !keys.p256dh || !keys.auth) return err(res, 422, 'Valid push subscription required');
+      run(`INSERT OR REPLACE INTO push_subscriptions(id,user_id,endpoint,keys_p256dh,keys_auth,created_at) VALUES(?,?,?,?,?,?)`, uid('ps_'), u.id, endpoint, String(keys.p256dh), String(keys.auth), nowISO());
+      return json(res, 201, { ok: true });
+    }
+    if (route === 'buyer/push/subscriptions' && req.method === 'DELETE') {
+      const u = needUser(req, res); if (!u) return;
+      run(`DELETE FROM push_subscriptions WHERE user_id=? AND endpoint=?`, u.id, String(B.endpoint || ''));
+      return json(res, 200, { ok: true });
+    }
+    if (route === 'admin/push/test' && req.method === 'POST') {
+      const u = needUser(req, res, ['operations', 'finance', 'super_admin']); if (!u) return;
+      const subs = qa(`SELECT * FROM push_subscriptions WHERE user_id=?`, B.user_id || '');
+      const results = [];
+      for (const s of subs) results.push(await sendWebPush({ endpoint: s.endpoint, keys: { p256dh: s.keys_p256dh, auth: s.keys_auth } }, { title: 'Delgra Autos', body: String(B.body || 'Test notification from Delgra Autos'), url: '#/buyer' }));
+      return json(res, 200, { ok: true, sent: results.filter((r) => r.ok).length, results });
+    }
+    if (route === 'vendor/deals' && req.method === 'GET') {
+      const u = needUser(req, res, ['dealer_owner', 'vendor_individual', 'dealer_staff']); if (!u) return;
+      const vp = vpFor(u.id); if (!vp) return json(res, 200, { deals: [] });
+      return json(res, 200, { deals: qa(`SELECT d.id,d.code,d.type,d.status,d.delivery_status,d.delivery_note,d.created_at,v.make,v.model,v.year FROM deals d JOIN vehicles v ON v.id=d.vehicle_id WHERE d.vendor_org_id=? ORDER BY d.created_at DESC LIMIT 50`, vp.org_id) });
     }
     if (route === 'admin/reviews' && req.method === 'GET') {
       const u = needUser(req, res, ['operations', 'super_admin']); if (!u) return;
@@ -1134,13 +1196,19 @@ const server = http.createServer(async (req, res) => {
           if (vp) { notify(vp.user_id, 'Availability confirmation due', `${v.make} ${v.model} ${v.year} — confirm availability within ${D.CONFIRM_GRACE_DAYS} days or it auto-hides.`); reminded++; }
         }
       }
-      return json(res, 200, { ok: true, reminded, at: nowISO(), note: 'Runs freshPublished(): stale listings auto-hide. Schedule daily via cron/Cloudflare Cron (free tier limits in docs).' });
+      let planNotices = 0, backups = 0;
+      const expiring = qa(`SELECT vp.org_id, vp.plan, vp.plan_expires_at, vp.auto_renew, u.id vendor_user FROM vendor_profiles vp JOIN users u ON u.id=vp.user_id WHERE vp.plan_expires_at IS NOT NULL AND vp.plan_expires_at <= datetime('now','+3 days') AND vp.plan_expires_at >= datetime('now','-1 days') AND vp.plan != 'launch'`);
+      for (const vp of expiring) { notify(vp.vendor_user, 'Dealer plan expiring soon', `Your ${vp.plan} plan expires ${vp.plan_expires_at}. ${vp.auto_renew ? 'Auto-renew is on — your gateway will rebill automatically.' : 'Renew in the vendor portal to keep publishing without interruption.'}`); planNotices++; if (vp.auto_renew) run(`UPDATE vendor_profiles SET next_billing_at=? WHERE org_id=?`, vp.plan_expires_at, vp.org_id); }
+      if (B.backup) { try { runBackup(); backups = 1; } catch (e) { alertHook('backup_failed', String(e.message || e)); } }
+      return json(res, 200, { ok: true, reminded, planNotices, backups, at: nowISO(), note: 'Runs freshPublished(): stale listings auto-hide. Schedule daily via cron/Cloudflare Cron (free tier limits in docs).' });
     }
 
     return err(res, 404, 'Route not found: ' + route);
   } catch (e) {
     console.error(e);
+    alertHook('server_error', (e && e.message) || 'unknown');
     return err(res, e.code && Number.isInteger(e.code) ? e.code : 500, e.code ? e.message : 'Internal error (see server log)');
   }
 });
+if (+(process.env.BACKUP_INTERVAL_HOURS || 0) > 0) setInterval(() => { try { runBackup(); } catch (e) { alertHook('backup_failed', String(e.message || e)); } }, +(process.env.BACKUP_INTERVAL_HOURS) * 3600e3);
 server.listen(PORT, '0.0.0.0', () => console.log(`Marketplace API on http://0.0.0.0:${PORT} (env=${IS_PROD ? 'production' : 'development'})`));

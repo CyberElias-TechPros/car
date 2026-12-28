@@ -222,3 +222,47 @@ test('finance application public submit + admin list; analytics endpoint', async
   const an = await call('admin/analytics', { jar: 'ops' });
   assert.equal(an.status, 200); assert.ok(Array.isArray(an.data.analytics.deals_by_status));
 });
+
+test('push-key endpoint + push subscription lifecycle (NDPA-era notifications)', async () => {
+  const pk = await call('public/push-key');
+  assert.equal(pk.status, 200); assert.ok('public_key' in pk.data);
+  await login('buyer', 'buyer@demo.local');
+  const bad = await call('buyer/push/subscriptions', { method: 'POST', jar: 'buyer', body: {} });
+  assert.equal(bad.status, 422);
+  const ok = await call('buyer/push/subscriptions', { method: 'POST', jar: 'buyer', body: { subscription: { endpoint: 'https://push.example/test-w3', keys: { p256dh: 'bp_x', auth: 'auth_x' } } } });
+  assert.equal(ok.status, 201);
+  const del = await call('buyer/push/subscriptions', { method: 'DELETE', jar: 'buyer', body: { endpoint: 'https://push.example/test-w3' } });
+  assert.equal(del.status, 200);
+});
+
+test('NDPA data export + account close scrub', async () => {
+  const exp = await call('buyer/data-export', { jar: 'buyer' });
+  assert.equal(exp.status, 200);
+  assert.equal(exp.data.profile.email, 'buyer@demo.local');
+  assert.ok(Array.isArray(exp.data.deals) && Array.isArray(exp.data.notifications));
+  await call('auth/register', { method: 'POST', jar: 'closeme', body: { email: 'closeme@test.local', password: 'Testpass123', role: 'buyer' } });
+  const noConf = await call('buyer/account/close', { method: 'POST', jar: 'closeme', body: {} });
+  assert.equal(noConf.status, 422);
+  const closed = await call('buyer/account/close', { method: 'POST', jar: 'closeme', body: { confirm: true } });
+  assert.equal(closed.status, 200);
+  const me = await call('auth/me', { jar: 'closeme' });
+  assert.equal(me.data.user, null);
+});
+
+test('vendor deals list + plan auto-renew flag stored on purchase', async () => {
+  await login('vendor', 'vendor@demo.local');
+  const vd = await call('vendor/deals', { jar: 'vendor' });
+  assert.equal(vd.status, 200); assert.ok(Array.isArray(vd.data.deals));
+  const buy = await call('vendor/plan/purchase', { method: 'POST', jar: 'vendor', body: { plan: 'standard', provider: 'manual', auto_renew: true } });
+  assert.equal(buy.status, 201);
+  const planNow = await call('vendor/plan', { jar: 'vendor' });
+  const mine = (planNow.data.purchases || []).find((p) => p.id === buy.data.purchase_id);
+  assert.ok(mine, 'purchase listed');
+  assert.equal(mine.auto_renew, 1);
+});
+
+test('cron endpoint honours backup flag shape (ok + counters)', async () => {
+  const r = await call('internal/cron', { method: 'POST', body: {} });
+  assert.equal(r.status, 200); assert.equal(r.data.ok, true);
+  assert.ok('planNotices' in r.data && 'backups' in r.data);
+});

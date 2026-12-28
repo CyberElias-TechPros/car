@@ -13,7 +13,7 @@ Docker: `docker compose up --build` (data in the `marketplace-data` volume).
 Expose publicly: put it behind your existing domain/tunnel/reverse-proxy. HTTPS termination is the proxy's job. A Cloudflare Tunnel needs a zone (domain) — UNKNOWN free terms, verify; quick tunnels are demo-grade only.
 
 ## Option 2 — Cloudflare free tier (Phase-2 port, Tier 4)
-Port the API to Workers (D1+R2 bindings; SQL already portable), host static UI on Pages, daily Cron → `/internal/cron`. **Before go-live:** verify current free limits + commercial-use terms in docs/FREE_SERVICE_CATALOGUE.md, create the D1 DB/R2 bucket from `deploy/cloudflare-wrangler.example.toml`, set the Workers **spending limit to $0 fail-closed**, disable any pay-as-you-go overages. Free allowances checked 2026-12-28: Workers 100k req/day, D1 5 GB, R2 10 GB-month.
+Port the API to Workers (D1+R2 bindings; SQL already portable), host static UI on Pages, daily Cron → `/internal/cron`. **Before go-live:** verify current free limits + commercial-use terms in docs/FREE_SERVICE_CATALOGUE.md, create the D1 DB/R2 bucket from `repo-root `wrangler.toml``, set the Workers **spending limit to $0 fail-closed**, disable any pay-as-you-go overages. Free allowances checked 2026-12-28: Workers 100k req/day, D1 5 GB, R2 10 GB-month.
 
 ## Option 3 — Vercel
 Frontend-only preview builds are fine. **Production commercial use needs paid Pro (Hobby = non-commercial)** → X at $0. Do not deploy production here under this mandate.
@@ -34,3 +34,12 @@ Code: redeploy previous commit. Data/schema: forward-fix (never destructive-rest
 3. Bindings/env: DB (D1), UPLOADS (R2), APP_ENCRYPTION_KEY, PAYSTACK_SECRET_KEY, FLUTTERWAVE_SECRET_KEY, SMS_API_*, WHATSAPP_*, KYC_API_*, RESEND/BREVO keys, CRON_SECRET. Add a custom domain (B-DOMAIN, paid registration) + SSL.
 4. Port notes: db.js sync node:sqlite calls become async D1 calls behind the same q/qa/run helpers; providers.js fetch adapters port unchanged; cron trigger -> POST /internal/cron equivalent.
 5. Set DEMO_MODE=0, seed production staff accounts (never SEED_DEMO in prod), run the full test suite against the Worker, then a small-value real payment + refund drill.
+
+## Worker quickstart (T-08, code-complete)
+1. `npm run build:web` (frontend goes into the ASSETS binding from web/dist).
+2. `npm run gen:worker` after any server/*.js change; verify with `node worker/harness.mjs` (Fake D1/R2, no account needed).
+3. In your Cloudflare account: `wrangler d1 create delgra-autos`, `wrangler r2 bucket create delgra-autos-files`, `wrangler r2 bucket create delgra-autos-backups`; paste the D1 id into wrangler.toml.
+4. `wrangler d1 migrations apply delgra-autos --remote` (worker/migrations: schema + idempotent columns).
+5. Secrets: `wrangler secret put PAYSTACK_SECRET_KEY` etc. (full list in .env.example); set DEMO_MODE=0 via wrangler.toml [vars] for strict production.
+6. `wrangler deploy`. Cron trigger (every 6h) calls scheduled() → internal/cron with backup dump to R2.
+7. Set the account Workers **spending limit to $0 fail-closed** before go-live (hard gate, T-08).
