@@ -72,6 +72,10 @@ const pub = (u) => u && ({ id: u.id, email: u.email, phone: u.phone, role: u.rol
 async function notify(userId, title, bodyText, channel = 'in_app') {
   if (!userId) return;
   await run(`INSERT INTO notifications(id,user_id,channel,title,body,status,created_at) VALUES(?,?,?,?,?,?,?)`, uid('n_'), userId, channel, title, bodyText, 'queued', nowISO());
+  // Automatic Web Push fan-out (fire-and-forget; no-op until VAPID keys are configured).
+  if (channel === 'in_app' && process.env.VAPID_PUBLIC_KEY && process.env.VAPID_PRIVATE_KEY) {
+    (async () => { try { const subs = await qa(`SELECT * FROM push_subscriptions WHERE user_id=?`, userId); for (const s of subs) { const r = await sendWebPush({ endpoint: s.endpoint, keys: { p256dh: s.keys_p256dh, auth: s.keys_auth } }, { title, body: bodyText, url: '#/buyer' }); if (r.status === 404 || r.status === 410) await run(`DELETE FROM push_subscriptions WHERE id=?`, s.id); } } catch {} })();
+  }
 }
 async function publicVehicleProjection(v) {
   const insp = await q(`SELECT outcome,odometer,limitations,inspected_at,review_status FROM inspections WHERE vehicle_id=? ORDER BY version DESC LIMIT 1`, v.id);

@@ -56,6 +56,20 @@ rep("const server = http.createServer(async (req, res) => {", "export async func
 t0 = src.index("\n});\nif (+(process.env.BACKUP_INTERVAL_HOURS")
 src = src[:t0] + "\n}\n// Optional in-process backup scheduler (same as Node server).\nif (+(process.env.BACKUP_INTERVAL_HOURS || 0) > 0) setInterval(() => { try { runBackup(); } catch (e) { alertHook('backup_failed', String(e.message || e)); } }, +(process.env.BACKUP_INTERVAL_HOURS) * 3600e3);\n"
 print('ok: footer')
+src += """
+// In-process cron: same internal/cron jobs (stale auto-hide, availability reminders,
+// plan-expiry notices, backup dump) every CRON_INTERVAL_MINUTES (default 360 = 6h;
+// set 0 to disable and call POST /internal/cron from an external scheduler instead).
+if (process.env.CRON_INTERVAL_MINUTES !== '0' && !globalThis.__daCronTimer) {
+  const __mins = Math.max(1, +(process.env.CRON_INTERVAL_MINUTES || 360));
+  globalThis.__daCronTimer = setInterval(() => {
+    const res = { status: 200, headers: {}, body: '', writeHead(c, h) { this.status = c; if (h) Object.assign(this.headers, h); return this; }, setHeader(k, v) { this.headers[k] = v; }, end(b) { this.body = b ?? ''; } };
+    const headers = {}; if (process.env.CRON_SECRET) headers['x-cron-secret'] = process.env.CRON_SECRET;
+    handleApiRequest({ method: 'POST', url: 'https://internal.invalid/api/v1/internal/cron', headers, rawBody: JSON.stringify({ backup: true }), socket: { remoteAddress: '' } }, res).catch(() => {});
+  }, __mins * 60e3);
+  globalThis.__daCronTimer.unref?.();
+}
+"""
 (ROOT / 'lib/api-handler.js').write_text(src)
 for bad in ('node:http', 'createServer', 'server.listen', 'fileURLToPath', 'web/dist', 'gzipCached'):
     if src.count(bad): print('WARN leftover', bad, src.count(bad))
