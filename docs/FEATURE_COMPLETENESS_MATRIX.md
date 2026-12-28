@@ -48,3 +48,4 @@ Acceptance gates (master prompt §22): G1–G5 ✅ for MVP-1 scope · G6 ⚠️ 
 | SEO/accessibility | ✅ Meta description, canonical, OpenGraph/Twitter, JSON-LD AutoDealer schema, skip-link, :focus-visible outlines |
 | Production strict-mode readiness | ✅ Tests run DEMO_MODE=0 (25/25); DEMO_MODE=0 restores all gates; Worker vars note in wrangler.toml |
 | Cloudflare Workers/D1/R2 port | ✅ Generated + harness-verified (see T-08) |
+| Next.js runtime (App Router, SSR SEO pages, route-handler API) | 1 | ✅ Primary runtime: `npm run build && npm run start`; legacy stack kept for tests |

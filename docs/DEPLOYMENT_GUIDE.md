@@ -46,3 +46,10 @@ Code: redeploy previous commit. Data/schema: forward-fix (never destructive-rest
 
 ## SEO (prerendered pages)
 Hash-only URLs are invisible to most crawlers, so `npm run build:web` ends with `scripts/prerender.mjs`, which generates crawlable HTML into `web/dist`: home, `/cars`, `/dealers`, and one `/vehicle/<id>` page per published car (unique title/meta/OG/canonical + Vehicle JSON-LD + readable body with price, facts, inspection outcome). It also writes `sitemap.xml` (25 URLs at seed scale) and `robots.txt`. The React app boots on those clean URLs and the router understands paths without `#`. Set `SITE_URL=https://your-domain` before building so canonical/OG/sitemap URLs use your real domain. The Node static handler and the Worker ASSETS fallback both resolve clean paths to the prerendered files.
+
+## Next.js (primary runtime, since 2026-12-28)
+The app now runs as a Next.js 16 (App Router) application at the repo root — no Docker needed:
+- `npm install && npm run build && npm run start` (port from `PORT`, default 8787); dev: `npm run dev`.
+- Server-rendered SEO pages (`app/page.js`, `app/cars`, `app/dealers`, `app/vehicle/[id]`) + `app/sitemap.js`/`app/robots.js`; all other routes boot the full client storefront (`components/Storefront.jsx`) via `components/AppBoot.jsx` (static SEO content first, app takes over on mount).
+- API: `app/api/v1/[...path]/route.js` → `lib/api-adapter.js` → `lib/api-handler.js` (generated from `server/index.js` by `scripts/gen-next-api.py`; regenerate after editing `server/index.js`, then `node --check lib/api-handler.js`).
+- The legacy Node+Vite stack (`server/`, `web/`) remains as the test/reference copy: `npm test` still exercises it, and the Cloudflare Worker port is still generated from it. Docker files were removed per owner request.

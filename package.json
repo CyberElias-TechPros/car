@@ -7,18 +7,28 @@
   "scripts": {
     "dev:api": "node server/index.js",
     "dev:web": "npm --prefix web run dev",
-    "build:web": "npm --prefix web run build && node scripts/prerender.mjs",
-    "start": "node server/index.js",
+    "build:web": "next build",
+    "start": "next start -p ${PORT:-8787}",
     "seed": "node server/seed.js",
     "backup": "node scripts/backup.js",
     "test": "node --test test/domain.test.js test/api.test.js && node worker/harness.mjs",
     "check": "node --check server/index.js && node --check server/domain.js && node --check server/db.js && node --check worker/index.js",
     "test:worker": "node worker/harness.mjs",
     "gen:worker": "python3 scripts/gen-worker.py",
-    "prerender": "node scripts/prerender.mjs"
+    "prerender": "node scripts/prerender.mjs",
+    "dev": "next dev -p ${PORT:-8787}",
+    "build": "next build",
+    "legacy:api": "node server/index.js",
+    "legacy:web": "npm --prefix web run build && node scripts/prerender.mjs",
+    "gen:next-api": "python3 scripts/gen-next-api.py"
   },
   "engines": {
     "node": ">=22"
   },
-  "license": "SEE LICENSES in docs/OPEN_SOURCE_LICENSE_REGISTER.md"
+  "license": "SEE LICENSES in docs/OPEN_SOURCE_LICENSE_REGISTER.md",
+  "dependencies": {
+    "next": "^16.5.3",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  }
 }
