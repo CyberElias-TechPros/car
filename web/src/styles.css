@@ -159,7 +159,7 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,te
 .mx-nav-right{display:flex;gap:.45rem;align-items:center;margin-left:auto}
 .mx-icon-btn{background:#eef3f8;border:0;border-radius:10px;padding:.42rem .55rem;font-size:1.02rem;cursor:pointer;text-decoration:none;color:var(--navy);position:relative}
 .mx-icon-btn sup{background:var(--accent);color:#fff;border-radius:99px;padding:.05rem .35rem;font-size:.68rem;font-weight:800;margin-left:.15rem}
-.mx-burger{display:none} @media(max-width:900px){.mx-mainnav{display:none}.mx-burger{display:block}.mx-add-listing{display:none}}
+.mx-burger{display:none} @media(max-width:900px){.topbar.storefront nav.mx-mainnav{display:none}.mx-burger{display:block}.mx-add-listing{display:none}}
 .mx-searchbar{display:flex;gap:.5rem;width:100%;padding-top:.5rem}
 .mx-searchbar input{flex:1}
 .mx-drawer-wrap{position:fixed;inset:0;background:rgba(10,25,40,.55);z-index:120}
@@ -507,6 +507,7 @@ h1,h2,h3,h4,h5,h6{font-weight:600}
 @keyframes mxFadeIn{from{opacity:0}to{opacity:1}}
 @keyframes mxDrawerIn{from{transform:translateX(28px)}to{transform:none}}
 @media(max-width:900px){
+  .topbar.storefront nav.mx-mainnav{display:none}
   .mx-burger{display:inline-grid}
   .topbar{padding:.4rem .7rem;gap:.5rem;padding-top:calc(.4rem + env(safe-area-inset-top,0px))}
   .brand{font-size:1rem;gap:.5rem}
