@@ -187,6 +187,70 @@ const CATEGORIES = [
   ['Crossover', '/cars/suv-dark.webp', { body_type: 'SUV' }], ['Family Cars', '/cars/suv-white.webp', { body_type: 'SUV' }],
 ];
 
+// Light-particle car over the hero (original, lightweight — inspired by the
+// "car made of light" technique, no third-party code/assets). Points sample a
+// hand-drawn SUV profile polygon, spring home, and scatter from the pointer.
+// Counts are capped (2.6k mobile / 8k desktop), the loop pauses off-screen or
+// when the tab is hidden, starts ~400ms late so first paint/LCP is unaffected,
+// and renders a single static frame under prefers-reduced-motion / Save-Data.
+const CAR_PROFILE = [[2,30],[4,24],[10,22],[22,21],[32,12],[38,8],[58,7],[66,8],[74,15],[84,20],[95,23],[98,28],[97,34],[90,36],[78,36],[74,31],[70,36],[30,36],[26,31],[22,36],[8,36],[3,34]];
+const CAR_WHEELS = [[26,32,4.6],[74,32,4.6]];
+function inProfile(x, y) { let inside = false; const P = CAR_PROFILE; for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const xi = P[i][0], yi = P[i][1], xj = P[j][0], yj = P[j][1]; if (((yi > y) !== (yj > y)) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) inside = !inside; } return inside; }
+function mulberry32(a) { return function () { a |= 0; a = a + 0x6D2B79F5 | 0; let x = Math.imul(a ^ a >>> 15, 1 | a); x = x + Math.imul(x ^ x >>> 7, 61 | x) ^ x; return ((x ^ x >>> 14) >>> 0) / 4294967296; }; }
+function ParticleCar() {
+  const ref = useRef(null);
+  useEffect(() => {
+    const cv = ref.current; if (!cv) return; const ctx = cv.getContext('2d'); if (!ctx) return;
+    const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches || !!(navigator.connection && navigator.connection.saveData);
+    let cw = 0, ch = 0, parts = [], raf = 0, running = false, visible = true, booted = false, bootTimer = 0, rsRaf = 0;
+    const ptr = { x: -9999, y: -9999, active: false };
+    function build() {
+      const w = cv.clientWidth, h = cv.clientHeight; if (!w || !h) return;
+      const dpr = Math.min(window.devicePixelRatio || 1, w < 640 ? 1 : 1.5);
+      cw = w; ch = h; cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      const count = w < 480 ? 2600 : w < 900 ? 4500 : 8000;
+      const scale = Math.min(w / 108, h / 44), ox = (w - 100 * scale) / 2, oy = h * 0.54 - 21 * scale;
+      const rnd = mulberry32(20261228), out = [];
+      let guard = 0;
+      while (out.length < count && guard++ < count * 40) {
+        const x = rnd() * 100, y = 7 + rnd() * 30;
+        if (!inProfile(x, y)) continue;
+        if (CAR_WHEELS.some((wh) => (x - wh[0]) * (x - wh[0]) + (y - wh[1]) * (y - wh[1]) < wh[2] * wh[2])) continue;
+        const tx = ox + x * scale, ty = oy + y * scale;
+        out.push({ tx, ty, x: tx + (rnd() - 0.5) * 70, y: ty + (rnd() - 0.5) * 44, vx: 0, vy: 0, red: rnd() < 0.08 });
+      }
+      parts = out;
+    }
+    function paint(p) { ctx.fillStyle = p.red ? 'rgba(255,92,92,.9)' : 'rgba(255,255,255,.78)'; ctx.fillRect(p.x, p.y, 2, 2); }
+    function drawStatic() { ctx.clearRect(0, 0, cw, ch); for (const p of parts) { p.x = p.tx; p.y = p.ty; paint(p); } }
+    function frame() {
+      raf = 0; ctx.clearRect(0, 0, cw, ch);
+      for (const p of parts) {
+        if (ptr.active) { const dx = p.x - ptr.x, dy = p.y - ptr.y, d2 = dx * dx + dy * dy; if (d2 > 0.01 && d2 < 12100) { const d = Math.sqrt(d2), f = (110 - d) / 110 * 2.4; p.vx += dx / d * f; p.vy += dy / d * f; } }
+        p.vx += (p.tx - p.x) * 0.03; p.vy += (p.ty - p.y) * 0.03; p.vx *= 0.82; p.vy *= 0.82; p.x += p.vx; p.y += p.vy; paint(p);
+      }
+      if (running) raf = requestAnimationFrame(frame);
+    }
+    function start() { if (running || reduced || !booted || !visible || document.hidden || !parts.length) return; running = true; raf = requestAnimationFrame(frame); }
+    function stop() { running = false; cancelAnimationFrame(raf); raf = 0; }
+    const host = cv.parentElement;
+    const onMove = (e) => { const r = cv.getBoundingClientRect(); ptr.x = e.clientX - r.left; ptr.y = e.clientY - r.top; ptr.active = true; };
+    const onOff = () => { ptr.active = false; ptr.x = -9999; ptr.y = -9999; };
+    const onVis = () => { if (document.hidden) stop(); else start(); };
+    const io = new IntersectionObserver((es) => { visible = es[0] && es[0].isIntersecting; if (visible) start(); else stop(); }, { threshold: 0.05 });
+    io.observe(cv);
+    const ro = typeof ResizeObserver !== 'undefined' && host ? new ResizeObserver(() => { if (rsRaf) return; rsRaf = requestAnimationFrame(() => { rsRaf = 0; build(); if (reduced) drawStatic(); else if (running) { /* targets refreshed in place */ } }); }) : null;
+    if (host && ro) ro.observe(host);
+    if (host) { host.addEventListener('pointermove', onMove, { passive: true }); host.addEventListener('pointerdown', onMove, { passive: true }); host.addEventListener('pointerleave', onOff); host.addEventListener('pointercancel', onOff); }
+    document.addEventListener('visibilitychange', onVis);
+    build();
+    if (reduced) drawStatic();
+    bootTimer = setTimeout(() => { booted = true; start(); }, 400);
+    return () => { clearTimeout(bootTimer); cancelAnimationFrame(rsRaf); stop(); io.disconnect(); if (ro) ro.disconnect(); document.removeEventListener('visibilitychange', onVis); if (host) { host.removeEventListener('pointermove', onMove); host.removeEventListener('pointerdown', onMove); host.removeEventListener('pointerleave', onOff); host.removeEventListener('pointercancel', onOff); } };
+  }, []);
+  return <canvas ref={ref} className="mx-hero-canvas" aria-hidden="true" />;
+}
+
 function Home({ notify, init = {} }) {
   const [list, setList] = useState([]); const [meta, setMeta] = useState(null);
   const [f, setF] = useState({ make: init.make || '', model: '', max_naira: init.max_kobo ? Math.round(init.max_kobo / 100) : '', min_kobo: init.min_kobo || '', body_type: init.body || '', fuel: '', transmission: '', sort: '', year_from: '', max_mileage: '', q: init.q || '', usage_category: '', vendor_org_id: '', premium: init.premium || '' });
@@ -226,6 +290,7 @@ function Home({ notify, init = {} }) {
     <section className="mx-hero">
       <img className="mx-hero-bg" src={hero.img} srcSet={carSrcSet(hero.img)} sizes="100vw" fetchPriority="high" alt="" key={hero.img} />
       <div className="mx-hero-shade" />
+      <ParticleCar />
       <div className="wrap mx-hero-inner">
         <div className="mx-hero-text" key={slide}>
           <p className="hero-eyebrow">{hero.kicker}</p><h1>{hero.title}</h1><p>{hero.sub}</p>
