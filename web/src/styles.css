@@ -524,3 +524,26 @@ h1,h2,h3,h4,h5,h6{font-weight:600}
   .brand{font-size:.92rem}
   .logo-badge{width:34px;height:34px}
 }
+
+/* ===== particle hero + inspection story (2026-12-29) ===== */
+.mx-hero-canvas{position:absolute;inset:0;width:100%;height:100%;z-index:1;pointer-events:none;opacity:.45}
+.mx-hero-inner{z-index:2}
+.insp-story{padding-top:.5rem;padding-bottom:2.2rem}
+.insp-story-grid{display:grid;grid-template-columns:1fr 1fr;gap:1.4rem;align-items:start}
+.insp-story-sticky{position:sticky;top:96px;margin-top:.7rem}
+.insp-story-sticky img{width:100%;height:230px;object-fit:cover;border-radius:10px;display:block}
+.insp-story-count{display:flex;align-items:baseline;gap:.5rem;margin-top:.7rem}
+.insp-story-count strong{font-size:3rem;line-height:1;color:var(--accent);font-weight:900}
+.insp-story-count span{color:var(--muted);font-weight:700}
+.insp-progress{height:10px;background:#e8eff6;border-radius:99px;overflow:hidden;margin:.55rem 0 .4rem}
+.insp-progress i{display:block;height:100%;background:linear-gradient(90deg,var(--blue),var(--accent));border-radius:99px;transition:width .15s linear}
+.insp-chapter{min-height:210px;opacity:.5;transition:opacity .35s ease,border-color .35s ease}
+.insp-chapter.on{opacity:1;border-color:var(--accent)}
+.insp-chips{color:var(--navy2);font-weight:700;font-size:.88rem;border-top:1px solid var(--line);padding-top:.6rem}
+@media(max-width:860px){
+  .insp-story-grid{grid-template-columns:1fr}
+  .insp-story-sticky{top:64px;z-index:5;padding:.7rem 1rem}
+  .insp-story-sticky img{display:none}
+  .insp-story-count strong{font-size:1.9rem}
+  .insp-chapter{min-height:0}
+}

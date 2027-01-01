@@ -51,6 +51,50 @@ const PARTS = [
   { id: 8, name: 'Interior Care Bundle — Leather & Trim', cat: 'Car Care', img: '/parts/care-kit.webp', price: 52000, was: 64000 },
 ];
 
+// Scroll-assembled inspection story (original adaptation of the
+// "first the engine, then the car, now it's real" chapter pattern):
+// as you scroll, the 200-point inspection builds point by point beside
+// three chapters, with the active chapter highlighting. Progress is
+// rAF-throttled and passive; on mobile the counter bar sticks and the
+// photo hides so it never eats the viewport.
+const INSP_CHAPTERS = [
+  { n: '01', icon: '🔧', title: 'First, we lift it.', body: 'Every Delgra car starts on the ramp at our Port Harcourt inspection centre — not on a seller\'s word, not from photos alone. Our inspector gets hands (and eyes) on the car before it is ever listed.', points: 'Engine & gearbox · Cooling system · Underbody & accident signs' },
+  { n: '02', icon: '🔍', title: 'Then, 200 points get checked.', body: 'Engine and transmission health, brakes, steering and suspension, tyres, electrics and a full OBD scan, bodywork and paint, lights — finished with a road test. Anything that affects safety, value or your wallet gets written down.', points: 'Brakes & tyres · Electrics & OBD · Body & paint · Road test' },
+  { n: '03', icon: '📋', title: 'Now the report is yours.', body: 'You see the outcome before you pay: condition grade, accident history, repainting, known faults and service history — disclosed upfront, with the full report available at your viewing. If it isn\'t in the report, ask us. A confident seller shows their work.', points: 'Condition grade · Faults disclosed · Documents verified against the VIN' },
+];
+function InspectionStory() {
+  const secRef = useRef(null); const [p, setP] = useState(0);
+  useEffect(() => {
+    const el = secRef.current; if (!el) return;
+    let raf = 0;
+    const update = () => { raf = 0; const r = el.getBoundingClientRect(); const total = r.height - innerHeight; const v = total > 0 ? Math.min(1, Math.max(0, -r.top / total)) : 0; setP((prev) => Math.abs(prev - v) < 0.002 ? prev : v); };
+    const onScroll = () => { if (!raf) raf = requestAnimationFrame(update); };
+    update();
+    addEventListener('scroll', onScroll, { passive: true }); addEventListener('resize', onScroll);
+    return () => { cancelAnimationFrame(raf); removeEventListener('scroll', onScroll); removeEventListener('resize', onScroll); };
+  }, []);
+  const points = Math.round(p * 200); const active = p < 0.34 ? 0 : p < 0.67 ? 1 : 2;
+  return (<section className="wrap insp-story" ref={secRef}>
+    <SecHead eyebrow="The Delgra Inspection" title="Built Point by Point" />
+    <p className="center muted" style={{ marginTop: '-.4rem' }}>Scroll — and watch a Delgra inspection build, the same way it does on the ramp.</p>
+    <div className="insp-story-grid">
+      <div className="card insp-story-sticky">
+        <img src="/cars/suv-dark.webp" srcSet={carSrcSet('/cars/suv-dark.webp')} sizes="(max-width:900px) 100vw, 560px" alt="Inspected SUV at the Delgra centre" loading="lazy" decoding="async" />
+        <div className="insp-story-count"><strong>{points}</strong><span>/ 200 points checked</span></div>
+        <div className="insp-progress" role="progressbar" aria-label="Inspection progress" aria-valuemin={0} aria-valuemax={200} aria-valuenow={points}><i style={{ width: (p * 100).toFixed(1) + '%' }} /></div>
+        <p className="muted small">{active === 0 ? 'On the ramp — the inspection begins.' : active === 1 ? 'Point by point, everything that matters.' : 'Report complete — now it\'s yours to judge.'}</p>
+      </div>
+      <div className="insp-chapters">
+        {INSP_CHAPTERS.map((c, i) => (<article key={c.n} className={'card insp-chapter' + (i === active ? ' on' : '')}>
+          <p className="eyebrow">{c.n} · {c.icon}</p><h3>{c.title}</h3><p>{c.body}</p>
+          <p className="insp-chips">{c.points}</p>
+        </article>))}
+        <p><button className="btn accent" onClick={() => go('/')}>Browse Inspected Cars →</button></p>
+      </div>
+    </div>
+  </section>);
+}
+
 function AboutPage() {
   return (<main>
     <section className="page-hero"><div className="wrap"><p className="eyebrow light">★ About Us</p><h1>Port Harcourt's Trusted Car Dealer</h1><p>{BRAND} — inspected quality cars, verified documents, honest prices, nationwide delivery.</p></div></section>
@@ -67,6 +111,7 @@ function AboutPage() {
         <p><strong>Visit us:</strong> Port Harcourt, Rivers State<br /><strong>Call / WhatsApp:</strong> <a href={PHONE_LINK}>{PHONE_DISPLAY}</a><br /><strong>Open:</strong> Mon–Sat, 8am–7pm</p>
         <button className="btn accent" onClick={() => go('/')}>Browse Cars →</button></div>
     </section>
+    <InspectionStory />
   </main>);
 }
 
